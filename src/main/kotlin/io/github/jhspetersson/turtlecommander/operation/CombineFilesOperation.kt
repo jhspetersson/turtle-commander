@@ -1,5 +1,6 @@
 package io.github.jhspetersson.turtlecommander.operation
 import io.github.jhspetersson.turtlecommander.util.formatSize
+import io.github.jhspetersson.turtlecommander.util.withReadOnlyCleared
 import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
 
 import java.io.BufferedInputStream
@@ -147,10 +148,12 @@ object CombineFilesOperation {
                 )
             }
 
-            try {
-                Files.move(tmp, targetFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            } catch (e: AtomicMoveNotSupportedException) {
-                Files.move(tmp, targetFile, StandardCopyOption.REPLACE_EXISTING)
+            withReadOnlyCleared(targetFile) {
+                try {
+                    Files.move(tmp, targetFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                } catch (e: AtomicMoveNotSupportedException) {
+                    Files.move(tmp, targetFile, StandardCopyOption.REPLACE_EXISTING)
+                }
             }
         } finally {
             Files.deleteIfExists(tmp)

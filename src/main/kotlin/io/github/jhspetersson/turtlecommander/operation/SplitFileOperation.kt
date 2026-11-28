@@ -1,5 +1,7 @@
 package io.github.jhspetersson.turtlecommander.operation
 
+import io.github.jhspetersson.turtlecommander.util.deleteIfExistsClearingReadOnly
+import io.github.jhspetersson.turtlecommander.util.withReadOnlyCleared
 import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -41,7 +43,7 @@ object SplitFileOperation {
                     // Create a single empty chunk file for zero-byte files
                     val chunkPath = chunkPath(targetDirectory, fileName, 1, extensionWidth)
                     val tempPath = tempPath(chunkPath)
-                    Files.deleteIfExists(tempPath)
+                    deleteIfExistsClearingReadOnly(tempPath)
                     Files.createFile(tempPath)
                     pendingChunks.add(tempPath to chunkPath)
                     onProgress(1, 1, 0L, 0L)
@@ -55,7 +57,8 @@ object SplitFileOperation {
                     var chunkBytesWritten = 0L
                     pendingChunks.add(tempPath to chunkPath)
 
-                    BufferedOutputStream(Files.newOutputStream(tempPath), BUFFER_SIZE).use { output ->
+                    val chunkOutput = withReadOnlyCleared(tempPath) { Files.newOutputStream(tempPath) }
+                    BufferedOutputStream(chunkOutput, BUFFER_SIZE).use { output ->
                         val buffer = ByteArray(BUFFER_SIZE)
                         while (chunkBytesWritten < chunkSize && totalBytesRead < fileSize) {
                             if (isCancelled()) { cancelled = true; return@use }
@@ -85,7 +88,7 @@ object SplitFileOperation {
             }
 
             for ((tempPath, chunkPath) in pendingChunks) {
-                Files.move(tempPath, chunkPath, StandardCopyOption.REPLACE_EXISTING)
+                withReadOnlyCleared(chunkPath) { Files.move(tempPath, chunkPath, StandardCopyOption.REPLACE_EXISTING) }
             }
         } catch (e: Exception) {
             deleteTempFiles(pendingChunks)
@@ -95,7 +98,7 @@ object SplitFileOperation {
         val committed = pendingChunks.map { it.second }.toSet()
         for (stale in existingChunkFiles(targetDirectory, fileName)) {
             if (stale !in committed && !stale.fileName.toString().endsWith(".crc")) {
-                Files.deleteIfExists(stale)
+                deleteIfExistsClearingReadOnly(stale)
             }
         }
 
@@ -156,7 +159,7 @@ object SplitFileOperation {
         val crcHex = String.format("%08X", crc32Value)
         val crcContent = "filename=$fileName\nsize=$fileSize\ncrc32=$crcHex\nparts=$parts\n"
         val crcPath = targetDirectory.resolve("$fileName.crc")
-        Files.writeString(crcPath, crcContent)
+        withReadOnlyCleared(crcPath) { Files.writeString(crcPath, crcContent) }
     }
 
     private fun extensionWidth(totalChunks: Int): Int {

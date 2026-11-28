@@ -7,6 +7,7 @@
 ### Fixed
 
 - Copying a hash of, viewing, or showing a thumbnail for a named pipe no longer hangs
+- Split and Combine replace read-only files left by an earlier run instead of failing
 
 ## [0.7.126] - 2026-11-27
 
