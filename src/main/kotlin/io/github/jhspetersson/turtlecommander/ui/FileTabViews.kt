@@ -109,7 +109,14 @@ private fun FileTab.restoreSpeedSearchPrefix(mode: ViewMode, prefix: String) {
     target?.showPopup(prefix)
 }
 
+private fun treeEntryPath(treePath: TreePath?): Path? =
+    ((treePath?.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? FileEntry)?.path
+
+private fun FileTab.treeSelectionEntryPaths(): Set<Path> =
+    tree.selectionPaths.orEmpty().mapNotNull { treeEntryPath(it) }.toSet()
+
 internal fun FileTab.rebuildFullTree(selectNames: Set<String> = emptySet(), cursorPath: Path? = null) {
+    val selectionAtStart = treeSelectionEntryPaths()
     fileOps.launch {
         val vfs = currentVfs
 
@@ -164,6 +171,8 @@ internal fun FileTab.rebuildFullTree(selectNames: Set<String> = emptySet(), curs
         }
 
         withContext(Dispatchers.EDT) {
+            val chosenMeanwhile = treeSelectionEntryPaths().takeIf { it.isNotEmpty() && it != selectionAtStart }
+            val leadMeanwhile = treeEntryPath(tree.leadSelectionPath)
             insideViewSwitch = true
             try {
             treeRootNode.removeAllChildren()
@@ -228,7 +237,19 @@ internal fun FileTab.rebuildFullTree(selectNames: Set<String> = emptySet(), curs
                 tree.expandPath(TreePath(node.path))
             }
 
-            // Select entries by name in the current directory node
+            val keptPaths = if (chosenMeanwhile == null) emptyList() else {
+                treeRootNode.depthFirstEnumeration().asSequence()
+                    .filterIsInstance<DefaultMutableTreeNode>()
+                    .filter { node -> (node.userObject as? FileEntry)?.path?.let { it in chosenMeanwhile } == true }
+                    .map { TreePath(it.path) }
+                    .toList()
+            }
+            if (keptPaths.isNotEmpty()) {
+                tree.selectionPaths = keptPaths.toTypedArray()
+                val lead = keptPaths.firstOrNull { treeEntryPath(it) == leadMeanwhile } ?: keptPaths.first()
+                tree.leadSelectionPath = lead
+                tree.scrollPathToVisible(lead)
+            } else {
             if (selectNames.isNotEmpty()) {
                 val currentDirNode = if (ancestorNodes.isNotEmpty()) ancestorNodes.last() else treeRootNode
                 val treePaths = (0 until currentDirNode.childCount).mapNotNull { i ->
@@ -250,6 +271,7 @@ internal fun FileTab.rebuildFullTree(selectNames: Set<String> = emptySet(), curs
                     tree.selectionPath = treePath
                     tree.scrollPathToVisible(treePath)
                 }
+            }
             }
             } finally {
                 insideViewSwitch = false
