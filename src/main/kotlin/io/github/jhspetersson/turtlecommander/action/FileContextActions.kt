@@ -518,6 +518,23 @@ class ContextCreateLinkAction : EdtAction() {
     }
 }
 
+class ChangeTimestampsAction : EdtAction() {
+    override fun update(e: AnActionEvent) {
+        val tab = resolveFileContextTab(e)
+        val entry = resolveFileContextEntry(e)
+        val available = tab != null && entry != null && !entry.isParentLink
+        if (e.place == FILE_CONTEXT_PLACE) {
+            e.presentation.isEnabledAndVisible = available
+        } else {
+            e.presentation.isEnabled = available
+        }
+    }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        resolveFileContextTab(e)?.performChangeTimestamps()
+    }
+}
+
 class AddToFavoritesAction : EdtAction() {
     override fun update(e: AnActionEvent) {
         val entry = FileContextMenuState.clickedEntry

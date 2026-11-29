@@ -400,6 +400,10 @@
                     class="io.github.jhspetersson.turtlecommander.action.ContextCreateLinkAction"
                     text="Create Link..."
                     description="Create symbolic or hard links to the selection in the other panel"/>
+            <action id="TurtleCommander.ChangeTimestamps"
+                    class="io.github.jhspetersson.turtlecommander.action.ChangeTimestampsAction"
+                    text="Change Timestamps..."
+                    description="Change the modified, created and accessed times of the selection"/>
             <action id="TurtleCommander.ContextDelete"
                     class="io.github.jhspetersson.turtlecommander.action.ContextDeleteAction"
                     text="Delete"
@@ -602,6 +606,7 @@
             <reference ref="TurtleCommander.ContextRename"/>
             <reference ref="TurtleCommander.ContextMultiRename"/>
             <reference ref="TurtleCommander.ContextCreateLink"/>
+            <reference ref="TurtleCommander.ChangeTimestamps"/>
             <separator/>
             <reference ref="TurtleCommander.ContextDelete"/>
             <separator/>

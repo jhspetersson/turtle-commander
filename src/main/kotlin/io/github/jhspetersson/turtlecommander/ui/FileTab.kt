@@ -29,6 +29,8 @@ import io.github.jhspetersson.turtlecommander.dialog.DriveSpaceDialog
 import io.github.jhspetersson.turtlecommander.dialog.InputDialog
 import io.github.jhspetersson.turtlecommander.dialog.collectDriveInfo
 import io.github.jhspetersson.turtlecommander.model.FileEntry
+import io.github.jhspetersson.turtlecommander.operation.FileTimestamps
+import io.github.jhspetersson.turtlecommander.operation.TimestampRequest
 import io.github.jhspetersson.turtlecommander.operation.CdCommand
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.service.FileOperationService
@@ -1717,6 +1719,7 @@ class FileTab(
     }
     internal var archiveWriteProbe: (Path) -> IOException? = ::archiveWriteObstacle
     internal var archiveHold: (Path) -> Closeable? = ::holdArchiveOpen
+    internal var timestampPrompt: ((List<FileEntry>, FileTimestamps?, Boolean) -> TimestampRequest?)? = null
     internal val directorySizesInFlight: MutableSet<Path> = ConcurrentHashMap.newKeySet()
     internal var directorySizeWalker: (Path) -> Long = ::walkDirectorySize
 
