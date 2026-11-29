@@ -132,15 +132,7 @@ object NativeProperties {
         // first. ProcessBuilder.start() throws IOException synchronously when
         // the binary isn't on PATH, so we can detect "missing" without waiting.
         val uri = path.toUri().toString()
-        for (cmd in listOf("kioclient6", "kioclient5")) {
-            try {
-                ProcessBuilder(cmd, "properties", uri).start()
-                return true
-            } catch (_: Throwable) {
-                // Try the next variant.
-            }
-        }
-        return false
+        return listOf("kioclient6", "kioclient5").any { startedWithoutFailing(listOf(it, "properties", uri)) }
     }
 
     private fun tryGnome(path: Path): Boolean {
@@ -148,19 +140,28 @@ object NativeProperties {
         // implemented by Nautilus, Nemo, and Caja. ShowItemProperties takes
         // an array of URIs and a startup id (we pass an empty string).
         val uri = path.toUri().toString()
-        return try {
-            ProcessBuilder(
+        return startedWithoutFailing(
+            listOf(
                 "gdbus", "call", "--session",
                 "--dest", "org.freedesktop.FileManager1",
                 "--object-path", "/org/freedesktop/FileManager1",
                 "--method", "org.freedesktop.FileManager1.ShowItemProperties",
                 gnomeUriListArgument(uri), "",
-            ).start()
-            true
+            ),
+        )
+    }
+
+    internal fun startedWithoutFailing(command: List<String>, budgetMillis: Long = 1000): Boolean =
+        try {
+            val process = ProcessBuilder(command)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start()
+            process.outputStream.close()
+            !process.waitFor(budgetMillis, TimeUnit.MILLISECONDS) || process.exitValue() == 0
         } catch (_: Throwable) {
             false
         }
-    }
 
     internal fun gnomeUriListArgument(uri: String): String = "['" + uri.replace("'", "%27") + "']"
 

@@ -10,6 +10,7 @@
 - Split and Combine replace read-only files left by an earlier run instead of failing
 - A selection made in the tree view while it is still loading is kept
 - Saving a theme under an existing name asks before replacing it
+- Properties falls back to the built-in dialog on Linux when the file manager does not answer
 
 ## [0.7.126] - 2026-11-27
 
