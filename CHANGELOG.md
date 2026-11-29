@@ -9,6 +9,7 @@
 - Copying a hash of, viewing, or showing a thumbnail for a named pipe no longer hangs
 - Split and Combine replace read-only files left by an earlier run instead of failing
 - A selection made in the tree view while it is still loading is kept
+- Saving a theme under an existing name asks before replacing it
 
 ## [0.7.126] - 2026-11-27
 

@@ -575,14 +575,24 @@ class TurtleCommanderConfigurable @JvmOverloads constructor(
             Messages.showWarningDialog("Theme name cannot be empty.", "Save Theme")
             return
         }
-        val theme = buildThemeFromEditors(name)
-        if (ThemeManager.saveTheme(themeState(), theme) == ThemeManager.SaveResult.Reserved) {
+        saveThemeAs(name)
+    }
+
+    internal fun saveThemeAs(name: String, confirmReplace: (String) -> Boolean = ::askReplaceTheme): Boolean {
+        if (name == Theme.DEFAULT.name) {
             Messages.showWarningDialog("The name \"${Theme.DEFAULT.name}\" is reserved for the built-in theme.", "Save Theme")
-            return
+            return false
         }
+        if (themeState().themes.any { it.name == name } && !confirmReplace(name)) return false
+        val theme = buildThemeFromEditors(name)
+        ThemeManager.saveTheme(themeState(), theme)
         rebuildThemeCombo()
         selectThemeByName(name)
+        return true
     }
+
+    private fun askReplaceTheme(name: String): Boolean =
+        Messages.showYesNoDialog("A theme named \"$name\" already exists. Replace it?", "Save Theme", null) == Messages.YES
 
     private fun renameSelectedTheme() {
         val current = themeCombo?.selectedItem as? Theme ?: return
