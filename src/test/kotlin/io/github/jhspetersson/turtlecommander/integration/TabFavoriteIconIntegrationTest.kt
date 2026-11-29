@@ -57,7 +57,7 @@ class TabFavoriteIconIntegrationTest : BasePlatformTestCase() {
 
     private fun awaitNavigation(changesBefore: Int, tab: FileTab, expected: Path) {
         val deadline = System.currentTimeMillis() + 10_000
-        while (directoryChanges <= changesBefore || tab.currentPath.normalize() != expected.normalize()) {
+        while (!tab.initialized || directoryChanges <= changesBefore || tab.currentPath.normalize() != expected.normalize()) {
             if (System.currentTimeMillis() > deadline) fail("Tab never finished navigating to $expected, at ${tab.currentPath}")
             PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
             Thread.sleep(10)
