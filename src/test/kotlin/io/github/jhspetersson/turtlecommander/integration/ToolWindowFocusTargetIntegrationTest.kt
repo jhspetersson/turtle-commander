@@ -30,7 +30,7 @@ class ToolWindowFocusTargetIntegrationTest : BasePlatformTestCase() {
 
     override fun tearDown() {
         try {
-            ToolWindowManager.getInstance(project).unregisterToolWindow(toolWindowId)
+            toolWindow.remove()
             tempDir.toFile().deleteRecursively()
         } finally {
             super.tearDown()

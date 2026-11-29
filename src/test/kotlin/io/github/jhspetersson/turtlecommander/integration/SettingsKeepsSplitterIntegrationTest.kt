@@ -28,7 +28,7 @@ class SettingsKeepsSplitterIntegrationTest : BasePlatformTestCase() {
     override fun tearDown() {
         try {
             TurtleCommanderSettings.getInstance().state.panelLayout = savedLayout
-            ToolWindowManager.getInstance(project).unregisterToolWindow(toolWindowId)
+            toolWindow.remove()
         } finally {
             super.tearDown()
         }
