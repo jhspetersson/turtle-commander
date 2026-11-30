@@ -257,6 +257,8 @@ interface VirtualFileSystemProvider {
  */
 class SilentVfsOpenException : Exception()
 
+class VfsOpenCancelledException(archivePath: Path) : IOException("Opening ${archivePath.fileName} was cancelled")
+
 internal fun parentEntry(path: Path) = FileEntry(
     name = "..",
     path = path,
@@ -630,9 +632,24 @@ abstract class AbstractTempDirVirtualFileSystem(
      * given. Call once at the top of [extract].
      */
     protected fun takeOpenProgress(): VfsOpenProgress {
-        val progress = openProgress ?: VfsOpenProgress.fromCurrentThread()
+        val given = openProgress ?: VfsOpenProgress.fromCurrentThread()
         openProgress = null
+        val progress = if (::tempDir.isInitialized) uninterruptible(given) else given
+        extractProgress = progress
         return progress
+    }
+
+    private fun uninterruptible(progress: VfsOpenProgress) = object : VfsOpenProgress {
+        override fun onEntry(index: Int, total: Int, name: String) = progress.onEntry(index, total, name)
+        override val isCancelled: Boolean get() = false
+    }
+
+    private var extractProgress: VfsOpenProgress? = null
+
+    private fun extractWasCancelled(): Boolean {
+        val cancelled = extractProgress?.isCancelled == true
+        extractProgress = null
+        return cancelled
     }
 
     /**
@@ -702,6 +719,7 @@ abstract class AbstractTempDirVirtualFileSystem(
         archiveNotWritable = !archiveCanBeRewritten()
         try {
             extract(dir)
+            if (extractWasCancelled()) throw VfsOpenCancelledException(archivePath)
             tempDir = dir
             cleanFingerprint = computeFingerprint()
         } catch (e: Throwable) {

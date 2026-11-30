@@ -10,6 +10,7 @@ import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
 import io.github.jhspetersson.turtlecommander.vfs.resolveEntryPath
 import io.github.jhspetersson.turtlecommander.vfs.SilentVfsOpenException
 import io.github.jhspetersson.turtlecommander.vfs.SharedVfsRegistry
+import io.github.jhspetersson.turtlecommander.vfs.VfsOpenCancelledException
 import io.github.jhspetersson.turtlecommander.vfs.VfsOpenProgress
 import io.github.jhspetersson.turtlecommander.vfs.VfsStackEntry
 import io.github.jhspetersson.turtlecommander.vfs.VfsWriteLocks
@@ -132,6 +133,8 @@ private suspend fun FileTab.openVfsExclusively(entry: FileEntry, directory: Stri
                         // neither PAK nor ZIP): fall through to opening it as a normal file.
                         tempFile?.parentFile?.let { VfsTempCleanup.discard(it.toPath()) }
                         openFile(entry)
+                    } catch (_: VfsOpenCancelledException) {
+                        tempFile?.parentFile?.let { VfsTempCleanup.discard(it.toPath()) }
                     } catch (e: Exception) {
                         tempFile?.parentFile?.let { VfsTempCleanup.discard(it.toPath()) }
                         if (currentVfs === outer) fileErrorNotification("Cannot open nested archive: ${fileErrorMessage(e)}", e)
@@ -140,6 +143,7 @@ private suspend fun FileTab.openVfsExclusively(entry: FileEntry, directory: Stri
             } catch (_: SilentVfsOpenException) {
                 // Recognised extension but unrecognised contents: open it as a normal file.
                 openFile(entry)
+            } catch (_: VfsOpenCancelledException) {
             } catch (e: Exception) {
                 fileErrorNotification("Cannot open archive: ${fileErrorMessage(e)}", e)
             }

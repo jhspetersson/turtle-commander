@@ -7,6 +7,7 @@ import io.github.jhspetersson.turtlecommander.util.descendUnlessCycle
 import io.github.jhspetersson.turtlecommander.util.refusePipeOrDevice
 import io.github.jhspetersson.turtlecommander.vfs.CompressedStreams
 import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
+import io.github.jhspetersson.turtlecommander.vfs.VfsOpenCancelledException
 import io.github.jhspetersson.turtlecommander.vfs.VfsOpenProgress
 import io.github.jhspetersson.turtlecommander.vfs.VirtualFileSystemRegistry
 import io.github.jhspetersson.turtlecommander.vfs.replaceAtomically
@@ -465,6 +466,7 @@ class ArchiveService {
                     onProgress(extractedCount, relativePath)
                 }
             }
+        } catch (_: VfsOpenCancelledException) {
         } catch (e: Exception) {
             thisLogger().warn("Failed to extract archive $archivePath: ${e.message}")
             onError(archivePath, e)
