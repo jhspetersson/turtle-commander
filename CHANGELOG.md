@@ -7,6 +7,7 @@
 ### Added
 
 - Change Timestamps in the file context menu edits the modified, created and accessed times of files and directories
+- Rename to a relative path such as `sub/new.txt` moves the file there and offers to create the missing directories
 
 ### Fixed
 

@@ -76,24 +76,6 @@ class RenameRejectsPathsIntegrationTest : BasePlatformTestCase() {
         waitFor("rename to finish") { job.isCompleted }
     }
 
-    fun testANameThatPointsToTheParentIsRejected() {
-        val tab = panel.getActiveTab()!!
-
-        rename(tab, "a.txt", "../escaped.txt")
-
-        assertTrue(Files.exists(workDir.resolve("a.txt")))
-        assertFalse(Files.exists(tempDir.resolve("escaped.txt")))
-    }
-
-    fun testANameWithASeparatorIsRejected() {
-        val tab = panel.getActiveTab()!!
-
-        rename(tab, "a.txt", "sub/moved.txt")
-
-        assertTrue(Files.exists(workDir.resolve("a.txt")))
-        assertFalse(Files.exists(workDir.resolve("sub").resolve("moved.txt")))
-    }
-
     fun testAnAbsoluteNameIsRejected() {
         val tab = panel.getActiveTab()!!
         val elsewhere = tempDir.resolve("elsewhere.txt")

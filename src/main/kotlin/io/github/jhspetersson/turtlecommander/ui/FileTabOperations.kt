@@ -1232,7 +1232,12 @@ internal fun FileTab.performRename(entry: FileEntry, newName: String): Job =
                 return@launch
             }
             if (MultiRenameTemplate.resolveTarget(entry.path, newName) == null) {
-                fileErrorNotification("Cannot rename \"${entry.name}\": \"$newName\" is not a valid file name")
+                val destination = if (vfs == null) resolveRenameDestination(entry.path, newName) else null
+                if (destination == null) {
+                    fileErrorNotification("Cannot rename \"${entry.name}\": \"$newName\" is not a valid file name")
+                } else {
+                    renameIntoPath(entry, destination)
+                }
                 return@launch
             }
             val target = entry.path.parent?.resolve(newName)

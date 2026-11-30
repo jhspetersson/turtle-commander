@@ -86,6 +86,7 @@ class FileTab(
     internal var openWithAssociatedApp: (Path) -> Unit = { Desktop.getDesktop().open(it.toFile()) }
     internal var askRenameCollision: (RenameCollision) -> RenameCollisionChoice = { showRenameCollisionDialog(project, it) }
     internal var askRenameExistingName: (Path) -> String? = { showRenameExistingDialog(project, it) }
+    internal var confirmRenameIntoPath: (RenameIntoPath) -> Boolean = { showRenameIntoPathDialog(project, it) }
     internal var promptRenameName: (String) -> String? = { initial ->
         InputDialog(project, "Rename", "Enter new name:", initial).let { if (it.showAndGet()) it.inputValue else null }
     }
