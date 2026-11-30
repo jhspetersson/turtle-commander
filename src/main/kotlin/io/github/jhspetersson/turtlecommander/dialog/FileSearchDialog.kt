@@ -18,6 +18,7 @@ import java.awt.Dimension
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.nio.file.FileSystems
+import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.time.DateTimeException
@@ -79,7 +80,7 @@ enum class DateFilterMode { EARLIER, APPROX_EQUAL, LATER, IN_BETWEEN }
 
 class FileSearchDialog(
     project: Project,
-    initialRoot: Path,
+    private val initialRoot: Path,
     initialCriteria: FileSearchCriteria? = null,
 ) : DialogWrapper(project) {
 
@@ -114,7 +115,7 @@ class FileSearchDialog(
         private val DATE_RANGE_PATTERN = Regex("([0-9]{4})(?:-([0-9]{1,2})(?:-([0-9]{1,2})(?: ([0-9]{1,2}):([0-9]{2}))?)?)?")
     }
 
-    private val rootField = JBTextField(initialRoot.toString())
+    internal val rootField = JBTextField(initialRoot.toString())
 
     private val nameCheckBox = JCheckBox("Search by name", initialCriteria == null || initialCriteria.namePattern != null)
     private val nameCombo = ComboBox<String>().apply {
@@ -637,7 +638,7 @@ class FileSearchDialog(
      * invalid glob/regex is caught immediately instead of surfacing later in the search results
      * tab, by which time the input form is already gone.
      */
-    override fun doValidate(): ValidationInfo? =
+    public override fun doValidate(): ValidationInfo? =
         validateRoot() ?: validateName() ?: validateSize() ?: validateDates()
 
     /** The search root must be a syntactically valid path — otherwise [getCriteria]'s `Path.of` throws. */
@@ -645,11 +646,21 @@ class FileSearchDialog(
         val text = rootField.text.trim()
         if (text.isEmpty()) return ValidationInfo("Enter a folder to search in", rootField)
         return try {
-            Path.of(text)
+            rootPath()
             null
         } catch (e: InvalidPathException) {
             ValidationInfo("Invalid folder path: ${e.reason ?: text}", rootField)
         }
+    }
+
+    private fun rootPath(): Path {
+        val text = rootField.text.trim()
+        if (text == initialRoot.toString()) return initialRoot
+        if (initialRoot.fileSystem != FileSystems.getDefault()) {
+            val inside = runCatching { initialRoot.fileSystem.getPath(text).takeIf { Files.exists(it) } }.getOrNull()
+            if (inside != null) return inside
+        }
+        return Path.of(text)
     }
 
     private fun validateName(): ValidationInfo? {
@@ -752,7 +763,7 @@ class FileSearchDialog(
         } else null
 
         return FileSearchCriteria(
-            rootPath = Path.of(rootField.text.trim()),
+            rootPath = rootPath(),
             namePattern = namePattern,
             namePatternMode = nameMode,
             caseSensitive = caseSensitiveCheckBox.isSelected,
