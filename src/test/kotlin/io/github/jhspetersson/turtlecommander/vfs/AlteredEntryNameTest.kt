@@ -88,4 +88,28 @@ class AlteredEntryNameTest {
             assertTrue(vfs.unextractableEntries.isEmpty())
         }
     }
+
+    private fun assertReadsItsContent(entryName: String, shownName: String) {
+        assumeTrue("Only Windows drops trailing dots and spaces", System.getProperty("os.name").lowercase().contains("win"))
+        val archive = tar(entryName, "a.txt")
+
+        TarVirtualFileSystem(archive, Files::newInputStream, Files::newOutputStream).use { vfs ->
+            assertTrue(vfs.isReadOnly)
+            val shown = Files.walk(vfs.root).use { stream ->
+                stream.filter { Files.isRegularFile(it) && it.fileName.toString() == shownName }.findFirst().orElse(null)
+            }
+            assertTrue("\"$shownName\" is not listed", shown != null)
+            vfs.materialize(shown)
+            assertEquals("content of $entryName", Files.readString(shown))
+        }
+    }
+
+    @Test
+    fun `a name ending in a dot reads its content`() = assertReadsItsContent("note.", "note")
+
+    @Test
+    fun `a name ending in a space reads its content`() = assertReadsItsContent("note ", "note")
+
+    @Test
+    fun `a file under a directory ending in a dot reads its content`() = assertReadsItsContent("docs./inner.txt", "inner.txt")
 }

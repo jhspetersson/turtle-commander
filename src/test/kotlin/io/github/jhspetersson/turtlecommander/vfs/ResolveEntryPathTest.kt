@@ -61,4 +61,14 @@ class ResolveEntryPathTest {
         assertNull(resolveEntryPath(base, "a/../../x"))
         assertNull(resolveEntryPath(base, ".."))
     }
+
+    @Test
+    fun `names are mapped to what Windows stores`() {
+        assertEquals("note", nameAsWindowsStoresIt("note."))
+        assertEquals("note", nameAsWindowsStoresIt("note . ."))
+        assertEquals("docs/inner.txt", nameAsWindowsStoresIt("docs.\\inner.txt"))
+        assertEquals("_/a", nameAsWindowsStoresIt(".../a"))
+        assertEquals("../a.txt", nameAsWindowsStoresIt("../a.txt"))
+        assertEquals("plain.txt", nameAsWindowsStoresIt("plain.txt"))
+    }
 }

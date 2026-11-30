@@ -397,6 +397,12 @@ internal fun entryNameEscapes(baseDir: Path, entryName: String): Boolean {
     return normalized != baseDir.normalize()
 }
 
+internal fun nameAsWindowsStoresIt(entryName: String): String =
+    entryName.replace('\\', '/').split('/').joinToString("/") { segment ->
+        if (segment.isEmpty() || segment == "." || segment == "..") segment
+        else segment.trimEnd('.', ' ').ifEmpty { "_" }
+    }
+
 private val ILLEGAL_FILENAME_CHARS = charArrayOf('<', '>', ':', '"', '|', '?', '*')
 
 /**
@@ -404,9 +410,14 @@ private val ILLEGAL_FILENAME_CHARS = charArrayOf('<', '>', ':', '"', '|', '?', '
  * that are illegal in file names on the host OS (e.g. ?, *, < on Windows).
  * Returns null if the resolved path escapes the base directory (zip-slip).
  */
-internal fun resolveEntryPath(baseDir: Path, entryName: String): Path? {
-    val cleanName = entryName.removeSuffix("/")
-    if (cleanName.isEmpty() || cleanName == ".") return null
+internal fun resolveEntryPath(
+    baseDir: Path,
+    entryName: String,
+    isWindows: Boolean = SystemInfo.isWindows,
+): Path? {
+    val givenName = entryName.removeSuffix("/")
+    if (givenName.isEmpty() || givenName == ".") return null
+    val cleanName = if (isWindows) nameAsWindowsStoresIt(givenName) else givenName
     return try {
         val resolved = baseDir.resolve(cleanName)
         if (!resolved.normalize().startsWith(baseDir.normalize())) null else resolved
