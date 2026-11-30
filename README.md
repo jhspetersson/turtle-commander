@@ -12,6 +12,7 @@ A dual-panel file manager integrated into IntelliJ-based IDEs, inspired by class
 - File search, Multi-Rename tool, compare files (with the standard diff tool), split and combine large files
 - Quick filter (Ctrl-S) for the directory list
 - Browse and modify archive contents (**A LOT** of archive file types supported), edit files inside archives, and even inside nested archives, extract files, create `.zip` and `.tar.gz` archives
+- Update created/modified/accessed timestamps of files and directories
 - Select files with space and insert
 - Clipboard-style copy/cut/paste (Ctrl+C, Ctrl+X, Ctrl+V) with buffer indicator in the tool window header
 - Drag-and-drop between panels and to/from the Project tool window
