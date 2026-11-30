@@ -8,6 +8,7 @@
 
 - Cancelling the opening of an archive no longer leaves a half-read archive that another tab could open and save
 - On Windows, a file in an archive whose name ends in a dot or space no longer opens or copies out as zeros
+- Extracting into an archive is refused while another program has it open, and is saved even if the tab leaves the archive first
 
 ## [0.7.128] - 2026-11-30
 

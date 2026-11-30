@@ -933,47 +933,58 @@ internal fun archiveBaseName(archiveName: String): String {
 
 internal fun FileTab.extractArchives(archivePaths: List<Path>, destination: Path, initialPolicy: OverwritePolicy) {
     val archiveService = project.service<ArchiveService>()
+    val destinationArchive = archiveStackOwning(destination)
 
     fileOps.launch {
         withIndicatorProgress(project, "Extracting files") { indicator ->
             withContext(NonCancellable) {
-                // Reports (and allows cancelling) the temp-dir extraction that formats
-                // without a header-only counter (.rar, .iso, corrupt .zip) perform when
-                // their VFS is opened — work that used to be visible only through the
-                // thread-bound global indicator of the old Task.
+                val refusal = destinationArchive?.let { archiveWriteRefusal(it) }
+                if (refusal != null) {
+                    fileErrorNotification("Failed to extract: ${fileErrorMessage(refusal)}", refusal)
+                    return@withContext
+                }
                 val openProgress = VfsOpenProgress.fromIndicator(indicator)
 
-                for (archivePath in archivePaths) {
-                    if (indicator.isCanceled) break
+                withLocks(transferWriteLocks(archivePaths + listOf(destination))) {
+                    val held = holdArchives(listOfNotNull(destinationArchive))
+                    try {
+                        for (archivePath in archivePaths) {
+                            if (indicator.isCanceled) break
 
-                    indicator.isIndeterminate = true
-                    indicator.text = "Counting entries in ${archivePath.fileName}..."
+                            indicator.isIndeterminate = true
+                            indicator.text = "Counting entries in ${archivePath.fileName}..."
 
-                    val totalEntries = archiveService.countArchiveEntries(archivePath, openProgress)
-                    indicator.isIndeterminate = false
+                            val totalEntries = archiveService.countArchiveEntries(archivePath, openProgress)
+                            indicator.isIndeterminate = false
 
-                    archiveService.extractArchiveWithProgress(
-                        archivePath = archivePath,
-                        destination = destination,
-                        initialPolicy = initialPolicy,
-                        onProgress = { count, name ->
-                            indicator.fraction = if (totalEntries > 0) count.toDouble() / totalEntries else 1.0
-                            indicator.text = "Extracting $count / $totalEntries"
-                            indicator.text2 = name
-                        },
-                        onOverwriteConfirm = { path ->
-                            askOverwriteConfirm(path)
-                        },
-                        onError = { path, error ->
-                            fileErrorNotification("Failed to extract ${path.fileName}: ${fileErrorMessage(error)}", error)
-                        },
-                        isCancelled = { indicator.isCanceled },
-                        openProgress = openProgress,
-                    )
+                            archiveService.extractArchiveWithProgress(
+                                archivePath = archivePath,
+                                destination = destination,
+                                initialPolicy = initialPolicy,
+                                onProgress = { count, name ->
+                                    indicator.fraction = if (totalEntries > 0) count.toDouble() / totalEntries else 1.0
+                                    indicator.text = "Extracting $count / $totalEntries"
+                                    indicator.text2 = name
+                                },
+                                onOverwriteConfirm = { path ->
+                                    askOverwriteConfirm(path)
+                                },
+                                onError = { path, error ->
+                                    fileErrorNotification("Failed to extract ${path.fileName}: ${fileErrorMessage(error)}", error)
+                                },
+                                isCancelled = { indicator.isCanceled },
+                                openProgress = openProgress,
+                            )
+                        }
+                    } finally {
+                        withContext(Dispatchers.IO) { releaseArchives(held) }
+                    }
+                    if (destinationArchive != null) {
+                        withContext(Dispatchers.IO) { saveArchiveStackLocked(destinationArchive) }
+                    }
                 }
+                destinationArchive?.let { SharedVfsRegistry.notifyMutated(it.first().vfs) }
 
-                // Extract writes into `destination`; invalidate it so the
-                // refreshed panel shows the new entries.
                 fileOps.invalidateListingCache(destination)
                 refreshAfterVfsChange()
                 withContext(Dispatchers.EDT) {
