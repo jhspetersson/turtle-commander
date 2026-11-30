@@ -79,8 +79,8 @@ internal class ChangeTimestampsDialog(
         return FormBuilder.createFormBuilder()
             .addComponent(JBLabel("Change timestamps of $subject:"))
             .addVerticalGap(JBUI.scale(8))
-            .addLabeledComponent(modifiedRow.check, modifiedRow.panel())
             .addLabeledComponent(createdRow.check, createdRow.panel())
+            .addLabeledComponent(modifiedRow.check, modifiedRow.panel())
             .addLabeledComponent(accessedRow.check, accessedRow.panel())
             .addVerticalGap(JBUI.scale(8))
             .addComponent(includeContents)
@@ -93,7 +93,7 @@ internal class ChangeTimestampsDialog(
     override fun getPreferredFocusedComponent(): JComponent = modifiedRow.check
 
     public override fun doValidate(): ValidationInfo? {
-        val rows = listOf(modifiedRow, createdRow, accessedRow)
+        val rows = listOf(createdRow, modifiedRow, accessedRow)
         if (rows.none { it.check.isSelected }) return ValidationInfo("Choose at least one timestamp to change", modifiedRow.check)
         val invalid = rows.firstOrNull { it.check.isSelected && it.value() == null } ?: return null
         return ValidationInfo("Use the format ${FileTimestampsOperation.PATTERN}", invalid.field)
