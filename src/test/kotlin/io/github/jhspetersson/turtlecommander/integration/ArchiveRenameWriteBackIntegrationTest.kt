@@ -204,4 +204,42 @@ class ArchiveRenameWriteBackIntegrationTest : BasePlatformTestCase() {
 
         waitFor("top.tar holds the renamed entries") { topTarNamesOnDisk() == setOf("x_a.txt", "x_b.txt") }
     }
+
+    private fun tarContents(bytes: ByteArray): Map<String, String> =
+        TarArchiveInputStream(ByteArrayInputStream(bytes)).use { tis ->
+            generateSequence { tis.nextEntry }.filter { !it.isDirectory }.associate { it.name to String(tis.readAllBytes()) }
+        }
+
+    fun testMultiRenameInsideTarKeepsTheContentOfUnopenedFiles() {
+        val panel = createPanel()
+        panel.openArchiveEntryInNewTab(topTar, "a.txt", false)
+        val tab = panel.getTabAt(1)!!
+        waitFor("tab inside top.tar") { tab.isInsideArchive && "a.txt" in tableNames(tab) && "b.txt" in tableNames(tab) }
+
+        tab.runMultiRename(listOf(entryNamed(tab, "a.txt") to "x_a.txt", entryNamed(tab, "b.txt") to "x_b.txt"))
+        waitFor("renamed entries listed") { tableNames(tab).containsAll(listOf("x_a.txt", "x_b.txt")) && "a.txt" !in tableNames(tab) }
+        tab.closeVfsStackAsync()
+        waitFor("tab back on the real filesystem") { !tab.isInsideArchive }
+
+        assertEquals(mapOf("x_a.txt" to "a", "x_b.txt" to "b"), tarContents(Files.readAllBytes(topTar)))
+    }
+
+    fun testMultiRenameOfADirectoryInsideAZip() {
+        val zip = tempDir.resolve("dirs.zip")
+        Files.write(zip, zipBytes("dir/one.txt" to "one".toByteArray(), "top.txt" to "top".toByteArray()))
+        val panel = createPanel()
+        panel.openArchiveEntryInNewTab(zip, "top.txt", false)
+        val tab = panel.getTabAt(1)!!
+        waitFor("tab inside dirs.zip") { tab.isInsideArchive && "dir" in tableNames(tab) }
+
+        tab.runMultiRename(listOf(entryNamed(tab, "dir") to "renamed"))
+        waitFor("renamed directory listed") { "renamed" in tableNames(tab) && "dir" !in tableNames(tab) }
+        tab.closeVfsStackAsync()
+        waitFor("tab back on the real filesystem") { !tab.isInsideArchive }
+
+        val contents = ZipFile(zip.toFile()).use { zf ->
+            zf.entries().asSequence().filter { !it.isDirectory }.associate { it.name to String(zf.getInputStream(it).readBytes()) }
+        }
+        assertEquals(mapOf("renamed/one.txt" to "one", "top.txt" to "top"), contents)
+    }
 }

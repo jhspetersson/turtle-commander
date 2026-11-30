@@ -1354,11 +1354,13 @@ internal fun FileTab.runMultiRename(pairs: List<Pair<FileEntry, String>>) {
         // renaming a→b when b also needs renaming would collide on the first move.
         val directories = pairs.mapNotNull { it.first.path.parent }.toSet()
         try {
-            val insideArchive = currentVfs != null
+            val vfs = currentVfs
+            val insideArchive = vfs != null
+            val move: (Path, Path) -> Unit = if (vfs != null) vfs::moveEntry else { from, to -> Files.move(from, to) }
             var completed = emptyList<Pair<Path, Path>>()
             val rename: suspend () -> Unit = {
                 completed = withContext(Dispatchers.IO) {
-                    renameBatch(pairs.map { it.first.path to it.second })
+                    renameBatch(pairs.map { it.first.path to it.second }, move)
                 }
                 completed.mapNotNull { it.first.parent }.toSet().forEach { fileOps.invalidateListingCache(it) }
             }
@@ -1424,7 +1426,7 @@ internal fun renameBatch(
         for ((original, temp, _) in parked) {
             val current = renamed[original] ?: temp
             try {
-                Files.move(current, original)
+                move(current, original)
             } catch (restore: Exception) {
                 e.addSuppressed(restore)
             }

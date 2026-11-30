@@ -31,6 +31,10 @@ interface VirtualFileSystem : Closeable {
     fun flush()
     suspend fun renameFile(source: Path, newName: String): Path
 
+    fun moveEntry(source: Path, target: Path) {
+        Files.move(source, target)
+    }
+
     /**
      * Whether [path] was produced by this VFS — used by [OpenVfsRegistry] to dispatch a
      * materialization call to the right instance. Default: prefix-matches against [root],
@@ -794,6 +798,15 @@ abstract class AbstractTempDirVirtualFileSystem(
         // would see the renamed entry as a change and repack (and re-extract) a second time.
         markClean()
         target
+    }
+
+    override fun moveEntry(source: Path, target: Path) {
+        if (isReadOnly) {
+            throw UnsupportedOperationException("Cannot rename inside a read-only archive")
+        }
+        if (Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) materializeAll(regularFilesUnder(source))
+        Files.move(source, target)
+        onRenamed(source, target)
     }
 
     private fun regularFilesUnder(dir: Path): List<Path> = Files.walk(dir).use { stream ->

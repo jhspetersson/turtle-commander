@@ -8,6 +8,10 @@
 
 - Change Timestamps in the file context menu edits the modified, created and accessed times of files and directories
 
+### Fixed
+
+- Multi-rename inside an archive keeps file contents and can rename directories in a zip
+
 ## [0.7.127] - 2026-11-29
 
 ### Fixed

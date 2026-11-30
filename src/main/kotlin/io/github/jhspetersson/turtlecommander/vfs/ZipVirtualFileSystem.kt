@@ -183,6 +183,11 @@ class ZipVirtualFileSystem(override val archivePath: Path) : VirtualFileSystem {
         newParent.resolve(newName)
     }
 
+    override fun moveEntry(source: Path, target: Path) {
+        if (Files.isDirectory(source)) moveTree(source, target) else Files.move(source, target)
+        metadataCache = null
+    }
+
     private fun moveTree(source: Path, target: Path) {
         Files.createDirectories(target)
         val children = Files.newDirectoryStream(source).use { it.toList() }
