@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.7.128] - 2026-11-30
+
 ### Added
 
 - Change Timestamps in the file context menu edits the modified, created and accessed times of files and directories
