@@ -1,6 +1,7 @@
 package io.github.jhspetersson.turtlecommander.service
 import java.util.concurrent.locks.LockSupport
 import com.intellij.openapi.fileTypes.FileTypeManager
+import com.intellij.openapi.fileTypes.UnknownFileType
 import com.intellij.openapi.util.SystemInfo
 import io.github.jhspetersson.turtlecommander.util.PermissionFlag
 import io.github.jhspetersson.turtlecommander.util.descendUnlessCycle
@@ -27,6 +28,8 @@ import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
 
 import java.io.BufferedReader
 import java.io.IOException
+import java.io.InputStreamReader
+import java.nio.charset.Charset
 import java.nio.charset.MalformedInputException
 import java.nio.file.FileVisitResult
 import java.nio.file.FileVisitor
@@ -255,7 +258,8 @@ open class FileSearchService(
     // platform application fall back to the decode-based heuristic in matchesContent.
     private fun isBinaryByName(path: Path): Boolean = runCatching {
         val name = path.fileName?.toString() ?: return@runCatching false
-        FileTypeManager.getInstance().getFileTypeByFileName(name).isBinary
+        val type = FileTypeManager.getInstance().getFileTypeByFileName(name)
+        type.isBinary && type !== UnknownFileType.INSTANCE
     }.getOrDefault(false)
 
     private fun matchesContent(path: Path, pattern: String, caseSensitive: Boolean, isCancelled: () -> Boolean): Boolean {
@@ -264,22 +268,37 @@ open class FileSearchService(
         // eagerly.
         OpenVfsRegistry.materializeIfNeeded(path)
         if (isBinaryByName(path) || isPipeOrDevice(path)) return false
-        try {
-            val reader: BufferedReader = Files.newBufferedReader(path, Charsets.UTF_8)
-            reader.use { br ->
-                br.lineSequence().forEachIndexed { index, line ->
-                    if (index % CANCEL_CHECK_LINES == 0 && isCancelled()) return false
-                    if (line.contains(pattern, ignoreCase = !caseSensitive)) {
-                        return true
-                    }
+        return try {
+            val charset = sniffTextCharset(path) ?: return false
+            try {
+                Files.newBufferedReader(path, charset).use { anyLineContains(it, pattern, caseSensitive, isCancelled) }
+            } catch (_: MalformedInputException) {
+                InputStreamReader(Files.newInputStream(path), fallbackCharset).buffered().use {
+                    anyLineContains(it, pattern, caseSensitive, isCancelled)
                 }
             }
-        } catch (_: MalformedInputException) {
-            // binary file, skip
         } catch (_: IOException) {
-            // unreadable, skip
+            false
         }
-        return false
+    }
+
+    private fun anyLineContains(reader: BufferedReader, pattern: String, caseSensitive: Boolean, isCancelled: () -> Boolean): Boolean {
+        var index = 0
+        while (true) {
+            val line = reader.readLine() ?: return false
+            if (index++ % CANCEL_CHECK_LINES == 0 && isCancelled()) return false
+            if (line.contains(pattern, ignoreCase = !caseSensitive)) return true
+        }
+    }
+
+    private fun sniffTextCharset(path: Path): Charset? {
+        val head = Files.newInputStream(path).use { it.readNBytes(SNIFF_BYTES) }
+        if (head.size >= 2) {
+            val first = head[0].toInt() and 0xFF
+            val second = head[1].toInt() and 0xFF
+            if ((first == 0xFE && second == 0xFF) || (first == 0xFF && second == 0xFE)) return Charsets.UTF_16
+        }
+        return if (head.any { it == 0.toByte() }) null else Charsets.UTF_8
     }
 
     private fun readPermissions(path: Path): String = readFilePermissions(path, isWindows)
@@ -301,6 +320,12 @@ open class FileSearchService(
 
     private companion object {
         const val CANCEL_CHECK_LINES = 256
+        const val SNIFF_BYTES = 8192
+
+        val fallbackCharset: Charset = runCatching { Charset.forName(System.getProperty("native.encoding")) }
+            .getOrNull()
+            ?.takeIf { it != Charsets.UTF_8 }
+            ?: Charsets.ISO_8859_1
     }
 }
 

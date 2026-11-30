@@ -12,6 +12,7 @@
 
 - Multi-rename inside an archive keeps file contents and can rename directories in a zip
 - Rename inside an archive refuses names with path separators or ".." instead of moving the entry elsewhere
+- Content search reads files of unknown type and files that are not UTF-8
 
 ## [0.7.127] - 2026-11-29
 
