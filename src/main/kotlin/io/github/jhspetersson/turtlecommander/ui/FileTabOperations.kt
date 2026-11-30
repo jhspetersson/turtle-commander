@@ -44,6 +44,7 @@ import io.github.jhspetersson.turtlecommander.vfs.VfsStackEntry
 import io.github.jhspetersson.turtlecommander.vfs.VirtualFileSystem
 import io.github.jhspetersson.turtlecommander.vfs.ZipVirtualFileSystem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1222,12 +1223,16 @@ internal fun FileTab.openRenameEditor(entry: FileEntry, initialName: String) {
     }
 }
 
-internal fun FileTab.performRename(entry: FileEntry, newName: String) {
+internal fun FileTab.performRename(entry: FileEntry, newName: String): Job =
     fileOps.launch {
         try {
             val vfs = currentVfs
             if (vfs != null && vfs.isReadOnly) {
                 fileErrorNotification("Cannot rename in a read-only archive")
+                return@launch
+            }
+            if (MultiRenameTemplate.resolveTarget(entry.path, newName) == null) {
+                fileErrorNotification("Cannot rename \"${entry.name}\": \"$newName\" is not a valid file name")
                 return@launch
             }
             val target = entry.path.parent?.resolve(newName)
@@ -1239,6 +1244,10 @@ internal fun FileTab.performRename(entry: FileEntry, newName: String) {
                     RenameCollisionChoice.RENAME_TARGET -> {
                         val existingName = withContext(Dispatchers.EDT) { askRenameExistingName(collision.target) }
                             ?: return@launch
+                        if (MultiRenameTemplate.resolveTarget(collision.target, existingName) == null) {
+                            fileErrorNotification("Cannot rename \"${collision.target.fileName}\": \"$existingName\" is not a valid file name")
+                            return@launch
+                        }
                         val taken = withContext(Dispatchers.IO) {
                             detectRenameCollision(collision.target, collision.target.resolveSibling(existingName), existingName)
                         }
@@ -1269,7 +1278,6 @@ internal fun FileTab.performRename(entry: FileEntry, newName: String) {
             fileErrorNotification("Rename failed: ${fileErrorMessage(e)}")
         }
     }
-}
 
 private suspend fun FileTab.renamePath(path: Path, newName: String, vfs: VirtualFileSystem?) {
     if (vfs != null) {

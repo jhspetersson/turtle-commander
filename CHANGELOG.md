@@ -11,6 +11,7 @@
 ### Fixed
 
 - Multi-rename inside an archive keeps file contents and can rename directories in a zip
+- Rename inside an archive refuses names with path separators or ".." instead of moving the entry elsewhere
 
 ## [0.7.127] - 2026-11-29
 
