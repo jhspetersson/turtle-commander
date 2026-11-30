@@ -5,11 +5,11 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.VfsUtil
 import io.github.jhspetersson.turtlecommander.model.FileEntry
+import io.github.jhspetersson.turtlecommander.operation.MultiRenameTemplate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.InvalidPathException
 import java.nio.file.LinkOption
 import java.nio.file.Path
 
@@ -19,20 +19,16 @@ internal class RenameIntoPath(
     val newDirectories: List<Path>,
 )
 
-internal fun resolveRenameDestination(source: Path, text: String): Path? {
-    val parent = source.parent ?: return null
-    val relative = try {
-        parent.fileSystem.getPath(text)
-    } catch (_: InvalidPathException) {
-        return null
+internal fun resolveRenameDestination(source: Path, text: String): Path? =
+    MultiRenameTemplate.resolvePathTarget(source, text)
+
+internal fun removeEmptyDirectories(directories: Collection<Path>) {
+    for (directory in directories.sortedByDescending { it.nameCount }) {
+        try {
+            Files.delete(directory)
+        } catch (_: IOException) {
+        }
     }
-    if (relative.isAbsolute || relative.root != null) return null
-    val last = relative.fileName?.toString() ?: return null
-    if (last == "." || last == "..") return null
-    val target = parent.resolve(relative).normalize()
-    if (target.fileName == null || target.parent == null) return null
-    if (target.parent == parent || target.startsWith(source)) return null
-    return target
 }
 
 internal fun planRenameIntoPath(source: Path, target: Path): RenameIntoPath {

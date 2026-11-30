@@ -22,6 +22,7 @@ import java.awt.Dimension
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.util.Locale
 import javax.swing.JCheckBox
@@ -36,14 +37,17 @@ import javax.swing.event.DocumentListener
 import javax.swing.table.AbstractTableModel
 import javax.swing.table.DefaultTableCellRenderer
 
+private const val MAX_LISTED_DIRECTORIES = 5
+
 class MultiRenameDialog(
     project: Project,
     private val entries: List<FileEntry>,
+    private val allowPaths: Boolean = false,
 ) : DialogWrapper(project) {
 
     data class Result(val pairs: List<Pair<FileEntry, String>>)
 
-    private val nameField = JBTextField("[N]")
+    internal val nameField = JBTextField("[N]")
     private val extField = JBTextField("[E]")
     private val searchField = JBTextField("")
     private val replaceField = JBTextField("")
@@ -60,7 +64,11 @@ class MultiRenameDialog(
     private val tableModel = PreviewModel()
     private val table = JBTable(tableModel)
 
-    private var conflictRows: Set<Int> = emptySet()
+    internal val newDirectoriesLabel = JBLabel().apply { isVisible = false }
+    private val probedPaths = HashMap<Path, Boolean>()
+
+    internal var conflictRows: Set<Int> = emptySet()
+        private set
     private var currentTargets: List<String> = emptyList()
 
     /**
@@ -200,6 +208,7 @@ class MultiRenameDialog(
         val panel = JPanel(BorderLayout(0, 4))
         panel.add(JBLabel("Preview — conflicting rows are highlighted; rename is disabled while any conflict exists."), BorderLayout.NORTH)
         panel.add(scroll, BorderLayout.CENTER)
+        panel.add(newDirectoriesLabel, BorderLayout.SOUTH)
         return panel
     }
 
@@ -242,15 +251,43 @@ class MultiRenameDialog(
             sources = entries.map { it.path },
             targetNames = targets,
             caseInsensitiveDuplicates = caseInsensitiveFs,
+            allowPaths = allowPaths,
             existsOnDisk = { target ->
-                val names = existingNames ?: return@detectConflicts false
                 val name = target.fileName?.toString() ?: return@detectConflicts false
+                if (entries.none { it.path.parent == target.parent }) return@detectConflicts pathExists(target)
+                val names = existingNames ?: return@detectConflicts false
                 names[target.parent]?.contains(foldName(target.parent, name)) == true
             },
         )
         currentTargets = targets
+        showNewDirectories(targets)
         tableModel.refresh(entries, targets)
         SwingUtilities.invokeLater { updateOkState() }
+    }
+
+    private fun pathExists(path: Path): Boolean =
+        probedPaths.getOrPut(path) { Files.exists(path, LinkOption.NOFOLLOW_LINKS) }
+
+    internal fun newDirectories(targets: List<String>): List<Path> {
+        if (!allowPaths) return emptyList()
+        val missing = LinkedHashSet<Path>()
+        entries.forEachIndexed { i, entry ->
+            if (i in conflictRows) return@forEachIndexed
+            val target = MultiRenameTemplate.resolveTarget(entry.path, targets[i], allowPaths = true) ?: return@forEachIndexed
+            if (target.parent == entry.path.parent) return@forEachIndexed
+            val chain = generateSequence(target.parent) { it.parent }.takeWhile { !pathExists(it) }.toList()
+            missing.addAll(chain.asReversed())
+        }
+        return missing.toList()
+    }
+
+    private fun showNewDirectories(targets: List<String>) {
+        val directories = newDirectories(targets)
+        newDirectoriesLabel.isVisible = directories.isNotEmpty()
+        if (directories.isEmpty()) return
+        val shown = directories.take(MAX_LISTED_DIRECTORIES).joinToString(", ")
+        val more = if (directories.size > MAX_LISTED_DIRECTORIES) " and ${directories.size - MAX_LISTED_DIRECTORIES} more" else ""
+        newDirectoriesLabel.text = "Directories to be created: $shown$more"
     }
 
     private fun updateOkState() {

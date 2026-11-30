@@ -473,19 +473,21 @@ object MultiRenameTemplate {
         sources: List<Path>,
         targetNames: List<String>,
         caseInsensitiveDuplicates: Boolean,
+        allowPaths: Boolean = false,
         existsOnDisk: (Path) -> Boolean,
     ): Set<Int> {
         require(sources.size == targetNames.size) { "sources/targets length mismatch" }
         val conflicts = HashSet<Int>()
-        val seen = HashMap<Pair<String?, String>, Int>()
-        targetNames.forEachIndexed { i, name ->
-            if (name.isBlank()) {
+        val seen = HashMap<String, Int>()
+        val targets = targetNames.mapIndexed { i, name ->
+            if (name.isBlank()) null else resolveTarget(sources[i], name, allowPaths)
+        }
+        targets.forEachIndexed { i, target ->
+            if (target == null) {
                 conflicts.add(i)
                 return@forEachIndexed
             }
-            val directory = sources[i].parent?.let { pathKey(it, caseInsensitiveDuplicates) }
-            val key = directory to (if (caseInsensitiveDuplicates) name.lowercase(Locale.ROOT) else name)
-            val prev = seen.put(key, i)
+            val prev = seen.put(pathKey(target, caseInsensitiveDuplicates), i)
             if (prev != null) {
                 conflicts.add(i)
                 conflicts.add(prev)
@@ -501,18 +503,17 @@ object MultiRenameTemplate {
             val source = sources[i]
             val newName = targetNames[i]
             if (newName == source.fileName?.toString()) continue
-            val target = resolveTarget(source, newName)
-            if (target == null) {
-                conflicts.add(i)
-                continue
-            }
+            val target = targets[i] ?: continue
             if (pathKey(target, caseInsensitiveDuplicates) in vacated) continue
             if (existsOnDisk(target)) conflicts.add(i)
         }
         return conflicts
     }
 
-    internal fun resolveTarget(source: Path, newName: String): Path? {
+    internal fun resolveTarget(source: Path, newName: String, allowPaths: Boolean = false): Path? =
+        resolvePlainTarget(source, newName) ?: if (allowPaths) resolvePathTarget(source, newName) else null
+
+    private fun resolvePlainTarget(source: Path, newName: String): Path? {
         if (newName == "." || newName == "..") return null
         val target = try {
             source.resolveSibling(newName)
@@ -521,6 +522,22 @@ object MultiRenameTemplate {
         }
         if (target.parent != source.parent) return null
         if (target.fileName?.toString() != newName) return null
+        return target
+    }
+
+    internal fun resolvePathTarget(source: Path, text: String): Path? {
+        val parent = source.parent ?: return null
+        val relative = try {
+            parent.fileSystem.getPath(text)
+        } catch (_: InvalidPathException) {
+            return null
+        }
+        if (relative.isAbsolute || relative.root != null) return null
+        val last = relative.fileName?.toString() ?: return null
+        if (last == "." || last == "..") return null
+        val target = parent.resolve(relative).normalize()
+        if (target.fileName == null || target.parent == null) return null
+        if (target.parent == parent || target.startsWith(source)) return null
         return target
     }
 

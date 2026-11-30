@@ -72,4 +72,34 @@ class RenameBatchTest {
 
         assertEquals(mapOf("a.txt" to "a.txt"), contents())
     }
+
+    @Test
+    fun `a path target creates its directories and reports them`() {
+        val a = file("a.txt")
+        val created = mutableListOf<Path>()
+
+        val completed = renameBatch(listOf(a to "x/y/b.txt"), allowPaths = true, createdDirectories = created)
+
+        val target = dir.resolve("x").resolve("y").resolve("b.txt")
+        assertEquals(listOf(a to target), completed)
+        assertEquals("a.txt", Files.readString(target))
+        assertEquals(listOf(dir.resolve("x"), dir.resolve("x").resolve("y")), created)
+    }
+
+    @Test
+    fun `a failed batch removes the directories it created`() {
+        val a = file("a.txt")
+        val b = file("b.txt")
+        val created = mutableListOf<Path>()
+
+        assertThrows(IOException::class.java) {
+            renameBatch(listOf(a to "x/a.txt", b to "x/deep/b.txt"), allowPaths = true, createdDirectories = created) { from, to ->
+                if (to.fileName.toString() == "b.txt" && to.parent.fileName.toString() == "deep") throw IOException("disk says no")
+                Files.move(from, to)
+            }
+        }
+
+        assertEquals(mapOf("a.txt" to "a.txt", "b.txt" to "b.txt"), contents())
+        assertEquals(emptyList<Path>(), created)
+    }
 }

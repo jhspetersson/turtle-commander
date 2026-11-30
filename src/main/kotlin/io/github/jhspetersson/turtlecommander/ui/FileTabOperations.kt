@@ -1337,6 +1337,9 @@ internal fun FileTab.viewSelectedFile() {
 internal object MultiRenameUndo {
     @Volatile
     var lastBatch: List<Pair<Path, Path>>? = null
+
+    @Volatile
+    var createdDirectories: List<Path> = emptyList()
 }
 
 internal fun FileTab.performMultiRename() {
@@ -1353,7 +1356,7 @@ internal fun FileTab.performMultiRename() {
         fileErrorNotification("Nothing to rename")
         return
     }
-    val dialog = MultiRenameDialog(project, targets)
+    val dialog = MultiRenameDialog(project, targets, allowPaths = currentVfs == null)
     if (!dialog.showAndGet()) return
     val pairs = dialog.result?.pairs.orEmpty()
     if (pairs.isEmpty()) return
@@ -1371,14 +1374,19 @@ internal fun FileTab.runMultiRename(pairs: List<Pair<FileEntry, String>>) {
             val insideArchive = vfs != null
             val move: (Path, Path) -> Unit = if (vfs != null) vfs::moveEntry else { from, to -> Files.move(from, to) }
             var completed = emptyList<Pair<Path, Path>>()
+            val created = mutableListOf<Path>()
             val rename: suspend () -> Unit = {
                 completed = withContext(Dispatchers.IO) {
-                    renameBatch(pairs.map { it.first.path to it.second }, move)
+                    renameBatch(pairs.map { it.first.path to it.second }, allowPaths = vfs == null, createdDirectories = created, move = move)
                 }
-                completed.mapNotNull { it.first.parent }.toSet().forEach { fileOps.invalidateListingCache(it) }
+                (completed.flatMap { listOf(it.first.parent, it.second.parent) } + created.map { it.parent })
+                    .filterNotNull()
+                    .toSet()
+                    .forEach { fileOps.invalidateListingCache(it) }
             }
             if (insideArchive) changeArchiveAndRelist(change = rename) else rename()
             MultiRenameUndo.lastBatch = if (insideArchive) null else completed
+            MultiRenameUndo.createdDirectories = if (insideArchive) emptyList() else created.toList()
             withContext(Dispatchers.EDT) {
                 val tab = this@runMultiRename
                 // Look up the live shortcut for the Undo action so the hint stays correct if
@@ -1412,24 +1420,28 @@ internal fun FileTab.runMultiRename(pairs: List<Pair<FileEntry, String>>) {
 
 internal fun renameBatch(
     pairs: List<Pair<Path, String>>,
+    allowPaths: Boolean = false,
+    createdDirectories: MutableList<Path> = mutableListOf(),
     move: (Path, Path) -> Unit = { from, to -> Files.move(from, to) },
 ): List<Pair<Path, Path>> {
-    for ((source, finalName) in pairs) {
-        if (MultiRenameTemplate.resolveTarget(source, finalName) == null) {
-            throw IOException("Invalid file name: $finalName")
-        }
+    val planned = pairs.map { (source, finalName) ->
+        source to (MultiRenameTemplate.resolveTarget(source, finalName, allowPaths) ?: throw IOException("Invalid file name: $finalName"))
     }
-    val parked = mutableListOf<Triple<Path, Path, String>>()
+    val parked = mutableListOf<Triple<Path, Path, Path>>()
     val completed = mutableListOf<Pair<Path, Path>>()
     try {
-        for ((source, finalName) in pairs) {
+        for ((source, finalPath) in planned) {
             val parent = source.parent ?: continue
             val temp = uniqueTemp(parent, source.fileName.toString())
             move(source, temp)
-            parked.add(Triple(source, temp, finalName))
+            parked.add(Triple(source, temp, finalPath))
         }
-        for ((original, temp, finalName) in parked) {
-            val finalPath = temp.resolveSibling(finalName)
+        for ((original, temp, finalPath) in parked) {
+            val directory = finalPath.parent
+            if (directory != null && !Files.isDirectory(directory)) {
+                createdDirectories.addAll(planRenameIntoPath(original, finalPath).newDirectories)
+                Files.createDirectories(directory)
+            }
             move(temp, finalPath)
             completed.add(original to finalPath)
         }
@@ -1444,12 +1456,15 @@ internal fun renameBatch(
                 e.addSuppressed(restore)
             }
         }
+        removeEmptyDirectories(createdDirectories)
+        createdDirectories.clear()
         throw e
     }
 }
 
 internal fun FileTab.performMultiRenameUndo() {
     val batch = MultiRenameUndo.lastBatch
+    val created = MultiRenameUndo.createdDirectories
     if (batch.isNullOrEmpty()) {
         fileErrorNotification("Nothing to undo")
         return
@@ -1469,11 +1484,13 @@ internal fun FileTab.performMultiRenameUndo() {
                 for ((_, temp, original) in temps) {
                     Files.move(temp, original)
                 }
+                removeEmptyDirectories(created)
             }
-            (batch.mapNotNull { it.first.parent } + batch.mapNotNull { it.second.parent })
+            (batch.mapNotNull { it.first.parent } + batch.mapNotNull { it.second.parent } + created.mapNotNull { it.parent })
                 .toSet()
                 .forEach { fileOps.invalidateListingCache(it) }
             MultiRenameUndo.lastBatch = null
+            MultiRenameUndo.createdDirectories = emptyList()
             navigateTo(currentPath)
         } catch (e: Exception) {
             fileErrorNotification("Undo failed: ${fileErrorMessage(e)}")

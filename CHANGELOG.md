@@ -8,6 +8,7 @@
 
 - Change Timestamps in the file context menu edits the modified, created and accessed times of files and directories
 - Rename to a relative path such as `sub/new.txt` moves the file there and offers to create the missing directories
+- Multi-rename accepts relative paths in the new name, lists the directories it will create, and removes them on undo
 
 ### Fixed
 

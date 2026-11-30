@@ -2,6 +2,7 @@ package io.github.jhspetersson.turtlecommander.operation
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
@@ -796,5 +797,34 @@ class MultiRenameTemplateTest {
             ),
         )
         assertEquals(listOf("2026.txt"), out)
+    }
+
+    @Test
+    fun `path targets are conflicts unless paths are allowed`() {
+        val sources = listOf(Path.of("dir", "a.txt"), Path.of("dir", "b.txt"))
+        val names = listOf("sub/a.txt", "sub/b.txt")
+
+        assertEquals(setOf(0, 1), MultiRenameTemplate.detectConflicts(sources, names, false) { false })
+        assertEquals(emptySet<Int>(), MultiRenameTemplate.detectConflicts(sources, names, false, allowPaths = true) { false })
+    }
+
+    @Test
+    fun `path targets that meet are conflicts`() {
+        val sources = listOf(Path.of("dir", "a.txt"), Path.of("dir", "b.txt"), Path.of("dir", "c.txt"))
+        val names = listOf("sub/x.txt", "sub/deeper/../x.txt", "sub/taken.txt")
+        val taken = Path.of("dir", "sub", "taken.txt")
+
+        assertEquals(setOf(0, 1, 2), MultiRenameTemplate.detectConflicts(sources, names, false, allowPaths = true) { it == taken })
+    }
+
+    @Test
+    fun `absolute and self-nested path targets are refused`() {
+        val source = Path.of("dir", "a").toAbsolutePath()
+
+        assertNull(MultiRenameTemplate.resolveTarget(source, source.resolveSibling("b").toString(), allowPaths = true))
+        assertNull(MultiRenameTemplate.resolveTarget(source, "a/inner/a", allowPaths = true))
+        assertNull(MultiRenameTemplate.resolveTarget(source, "sub/..", allowPaths = true))
+        assertEquals(source.resolveSibling("sub").resolve("b"), MultiRenameTemplate.resolveTarget(source, "sub/b", allowPaths = true))
+        assertEquals(source.parent.resolveSibling("b"), MultiRenameTemplate.resolveTarget(source, "../b", allowPaths = true))
     }
 }
