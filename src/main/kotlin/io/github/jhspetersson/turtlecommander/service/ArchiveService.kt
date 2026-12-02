@@ -3,6 +3,7 @@ package io.github.jhspetersson.turtlecommander.service
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.thisLogger
 import io.github.jhspetersson.turtlecommander.operation.TarOutputStream
+import io.github.jhspetersson.turtlecommander.util.deleteIfExistsClearingReadOnly
 import io.github.jhspetersson.turtlecommander.util.descendUnlessCycle
 import io.github.jhspetersson.turtlecommander.util.refusePipeOrDevice
 import io.github.jhspetersson.turtlecommander.vfs.CompressedStreams
@@ -428,7 +429,8 @@ class ArchiveService {
                     }
                 })
                 vfs.materializeAll(entries.filter { !it.isDirectory }.map { it.sourcePath })
-                loop@ for ((sourcePath, relativePath, isDirectory) in entries) {
+                val linksLast = entries.sortedBy { Files.isSymbolicLink(it.sourcePath) }
+                loop@ for ((sourcePath, relativePath, isDirectory) in linksLast) {
                     if (isCancelled()) break
                     if (isDirectory) {
                         val targetDir = destination.resolve(relativePath)
@@ -445,18 +447,18 @@ class ArchiveService {
                             // files of the right size.
                             OpenVfsRegistry.materializeIfNeeded(sourcePath)
                             Files.createDirectories(targetFile.parent)
-                            if (Files.exists(targetFile)) {
+                            if (Files.exists(targetFile) || Files.isSymbolicLink(targetFile)) {
                                 val action = resolveExtractAction(
                                     sourcePath, targetFile, policy, onOverwriteConfirm,
                                 ) { policy = it }
                                 when (action) {
                                     ExtractAction.OVERWRITE ->
-                                        copyPreservingAttributes(sourcePath, targetFile, replaceExisting = true)
+                                        copyExtracted(sourcePath, targetFile, replaceExisting = true)
                                     ExtractAction.SKIP -> { /* nothing */ }
                                     ExtractAction.CANCEL -> break@loop
                                 }
                             } else {
-                                copyPreservingAttributes(sourcePath, targetFile, replaceExisting = false)
+                                copyExtracted(sourcePath, targetFile, replaceExisting = false)
                             }
                         } catch (e: Exception) {
                             onError(targetFile, e)
@@ -471,6 +473,16 @@ class ArchiveService {
             thisLogger().warn("Failed to extract archive $archivePath: ${e.message}")
             onError(archivePath, e)
         }
+    }
+
+    private fun copyExtracted(source: Path, target: Path, replaceExisting: Boolean) {
+        if (!Files.isSymbolicLink(source) || source.fileSystem.provider() != target.fileSystem.provider()) {
+            copyPreservingAttributes(source, target, replaceExisting)
+            return
+        }
+        val linkTarget = Files.readSymbolicLink(source)
+        if (replaceExisting) deleteIfExistsClearingReadOnly(target)
+        Files.createSymbolicLink(target, linkTarget)
     }
 
     private enum class ExtractAction { OVERWRITE, SKIP, CANCEL }
