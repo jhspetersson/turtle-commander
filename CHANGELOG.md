@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.7.130] - 2026-12-02
+
 ### Fixed
 
 - A tar archive with sparse files shows their real size and is no longer rewritten after one of them is read
