@@ -159,7 +159,7 @@ class TarVirtualFileSystem(
                             }
                         } else {
                             Files.createDirectories(entryPath.parent)
-                            createSparseStub(entryPath, entry.size)
+                            createSparseStub(entryPath, if (entry.isSparse) entry.realSize else entry.size)
                             setEntryMtime(entryPath, entry)
                             pendingEntries[entryPath.normalize()] = PendingEntry(
                                 ordinal,
