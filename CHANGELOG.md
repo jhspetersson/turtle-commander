@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.7.129] - 2026-12-01
+
 ### Fixed
 
 - Cancelling the opening of an archive no longer leaves a half-read archive that another tab could open and save
