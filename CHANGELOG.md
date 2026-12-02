@@ -13,6 +13,7 @@
 - Static libraries made by BSD or macOS ar open writable with their real member names, and their symbol table is kept up to date instead of going stale
 - Moving a symbolic link onto a file of the same name in a zip no longer deletes that file before failing
 - Extracting an archive recreates its symbolic links instead of copies or empty folders
+- Packing to zip stores the files behind a symbolic link to a folder instead of an empty folder
 
 ## [0.7.129] - 2026-12-01
 

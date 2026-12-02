@@ -78,6 +78,59 @@ class ArchiveService {
             }
             val entryNames = PackEntryNames(sourcePaths)
             FileSystems.newFileSystem(staged, mapOf("create" to "true", "useTempFile" to "true")).use { zipFs ->
+                fun packDirectory(directory: Path, entryName: String, inside: List<Path>) {
+                    var within = inside
+                    var top = directory
+                    if (Files.isSymbolicLink(directory)) {
+                        val real = directory.toRealPath()
+                        within = inside + listOfNotNull(directory.toAbsolutePath().parent?.toRealPath())
+                        if (within.any { it.startsWith(real) }) {
+                            reportError(directory, IOException("\"${directory.fileName}\" links back into a folder being packed"))
+                            return
+                        }
+                        top = real
+                    }
+                    Files.walkFileTree(top, object : SimpleFileVisitor<Path>() {
+                        fun nameOf(path: Path): String {
+                            val relative = top.relativize(path).toString().replace("\\", "/")
+                            return if (relative.isEmpty()) entryName else "$entryName/$relative"
+                        }
+
+                        override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                            if (isCancelled()) return FileVisitResult.TERMINATE
+                            val zipDir = zipFs.getPath(nameOf(dir))
+                            try { Files.createDirectories(zipDir) } catch (_: FileAlreadyExistsException) {}
+                            Files.setLastModifiedTime(zipDir, attrs.lastModifiedTime())
+                            directoryCount++
+                            onProgress(successCount, dir.fileName.toString())
+                            return if (dir == top) FileVisitResult.CONTINUE else descendUnlessCycle(dir, attrs)
+                        }
+
+                        override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                            if (isCancelled()) return FileVisitResult.TERMINATE
+                            try {
+                                if (attrs.isSymbolicLink && Files.isDirectory(file)) {
+                                    packDirectory(file, nameOf(file), within)
+                                    return FileVisitResult.CONTINUE
+                                }
+                                OpenVfsRegistry.materializeIfNeeded(file)
+                                copyPreservingAttributes(file, zipFs.getPath(nameOf(file)), replaceExisting = true)
+                                successCount++
+                                onProgress(successCount, file.fileName.toString())
+                            } catch (e: Exception) {
+                                reportError(file, e)
+                            }
+                            return FileVisitResult.CONTINUE
+                        }
+
+                        override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+                            if (isCancelled()) return FileVisitResult.TERMINATE
+                            reportError(file, exc)
+                            return FileVisitResult.CONTINUE
+                        }
+                    })
+                }
+
                 for (source in sourcePaths) {
                     if (isCancelled()) break
                     val base = entryNames.baseOf(source)
@@ -86,42 +139,7 @@ class ArchiveService {
                         continue
                     }
                     if (Files.isDirectory(source)) {
-                        Files.walkFileTree(source, object : SimpleFileVisitor<Path>() {
-                            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                                if (isCancelled()) return FileVisitResult.TERMINATE
-                                val relativePath = base.relativize(dir).toString().replace("\\", "/")
-                                val zipDir = zipFs.getPath(relativePath)
-                                try { Files.createDirectories(zipDir) } catch (_: FileAlreadyExistsException) {}
-                                Files.setLastModifiedTime(zipDir, attrs.lastModifiedTime())
-                                directoryCount++
-                                // Report the directory name for UX but do not tick the counter —
-                                // otherwise the final count exceeds the number of files actually
-                                // written, which is what the method returns.
-                                onProgress(successCount, dir.fileName.toString())
-                                return if (dir == source) FileVisitResult.CONTINUE else descendUnlessCycle(dir, attrs)
-                            }
-
-                            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                                if (isCancelled()) return FileVisitResult.TERMINATE
-                                try {
-                                    OpenVfsRegistry.materializeIfNeeded(file)
-                                    val relativePath = base.relativize(file).toString().replace("\\", "/")
-                                    val zipEntry = zipFs.getPath(relativePath)
-                                    copyPreservingAttributes(file, zipEntry, replaceExisting = true)
-                                    successCount++
-                                    onProgress(successCount, file.fileName.toString())
-                                } catch (e: Exception) {
-                                    reportError(file, e)
-                                }
-                                return FileVisitResult.CONTINUE
-                            }
-
-                            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
-                                if (isCancelled()) return FileVisitResult.TERMINATE
-                                reportError(file, exc)
-                                return FileVisitResult.CONTINUE
-                            }
-                        })
+                        packDirectory(source, base.relativize(source).toString().replace("\\", "/"), emptyList())
                     } else {
                         try {
                             OpenVfsRegistry.materializeIfNeeded(source)
