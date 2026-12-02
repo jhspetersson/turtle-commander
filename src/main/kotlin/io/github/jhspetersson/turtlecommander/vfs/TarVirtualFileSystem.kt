@@ -103,6 +103,8 @@ class TarVirtualFileSystem(
 
     private val recordedTimes = mutableMapOf<String, FileTime>()
 
+    private val hardLinks = HardLinkGroups()
+
     init {
         openTempDir()
     }
@@ -113,6 +115,7 @@ class TarVirtualFileSystem(
         pendingEntries.clear()
         entryMetadataByName.clear()
         recordedTimes.clear()
+        hardLinks.clear()
         val pendingSymlinks = mutableListOf<PendingSymlink>()
         val pendingHardLinks = mutableListOf<PendingHardLink>()
         inputStreamFactory(archivePath).use { raw ->
@@ -182,7 +185,7 @@ class TarVirtualFileSystem(
                 }
             }
         }
-        if (!progress.isCancelled) createHardLinks(pendingHardLinks)
+        if (!progress.isCancelled) createHardLinks(into, pendingHardLinks)
         createConfinedSymlinks(
             into,
             pendingSymlinks,
@@ -201,7 +204,7 @@ class TarVirtualFileSystem(
         val entry: TarArchiveEntry,
     )
 
-    private fun createHardLinks(links: List<PendingHardLink>) {
+    private fun createHardLinks(into: Path, links: List<PendingHardLink>) {
         if (links.isEmpty()) return
         materializeAll(links.map { it.target })
         for (link in links) {
@@ -212,6 +215,7 @@ class TarVirtualFileSystem(
                 link.linkPath.parent?.let { Files.createDirectories(it) }
                 try {
                     Files.createLink(link.linkPath, link.target)
+                    hardLinks.record(normalizeRelativeName(into, link.linkPath), normalizeRelativeName(into, link.target))
                 } catch (_: Exception) {
                     if (Files.exists(link.target)) {
                         Files.copy(link.target, link.linkPath)
@@ -363,6 +367,7 @@ class TarVirtualFileSystem(
         val newName = normalizeRelativeName(tempDir, target)
         entryMetadataByName.renameEntryKeys(oldName, newName)
         recordedTimes.renameEntryKeys(oldName, newName)
+        hardLinks.rename(oldName, newName)
         unresolvedSymlinks.renameEntryKeys(oldName, newName)
     }
 
@@ -402,6 +407,7 @@ class TarVirtualFileSystem(
     override fun repack(from: Path) {
         materializeAllForRepack()
         val outFactory = outputStreamFactory ?: { path -> Files.newOutputStream(path) }
+        val linkSets = hardLinks.linkSets(from)
         repackAtomically(archivePath) { tmpArchive ->
             CompressedStreams.bufferedOutput(outFactory(tmpArchive)).use { raw ->
                 TarArchiveOutputStream(raw).use { tar ->
@@ -418,7 +424,15 @@ class TarVirtualFileSystem(
                             applyRecordedMetadata(entry, relativeName)
                             tar.putArchiveEntry(entry)
                             tar.closeArchiveEntry()
+                        } else if (linkSets[relativeName]?.firstName != null) {
+                            val entry = TarArchiveEntry(relativeName, TarArchiveEntry.LF_LINK)
+                            entry.linkName = linkSets.getValue(relativeName).firstName
+                            entry.setModTime(Files.getLastModifiedTime(path))
+                            applyRecordedMetadata(entry, relativeName)
+                            tar.putArchiveEntry(entry)
+                            tar.closeArchiveEntry()
                         } else {
+                            linkSets[relativeName]?.firstName = relativeName
                             val attrs = Files.readAttributes(path, BasicFileAttributes::class.java)
                             val special = entryMetadataByName[relativeName]
                                 ?.takeIf { it.specialType != null && attrs.isRegularFile && attrs.size() == 0L }

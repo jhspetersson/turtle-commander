@@ -43,6 +43,7 @@ class CpioVirtualFileSystem(
     private val entryMetadata = mutableMapOf<String, CpioEntryMetadata>()
     private val unresolvedSymlinks = linkedMapOf<String, String>()
     private val recordedTimes = mutableMapOf<String, FileTime>()
+    private val hardLinkGroups = HardLinkGroups()
 
     init {
         openTempDir()
@@ -54,8 +55,11 @@ class CpioVirtualFileSystem(
         entryMetadata.clear()
         unresolvedSymlinks.clear()
         recordedTimes.clear()
+        hardLinkGroups.clear()
         val pendingSymlinks = mutableListOf<PendingSymlink>()
-        val hardLinks = CpioHardLinks()
+        val hardLinks = CpioHardLinks { link, source ->
+            hardLinkGroups.record(normalizeRelativeName(into, link), normalizeRelativeName(into, source))
+        }
         Files.newInputStream(archivePath).buffered().use { raw ->
             CpioArchiveInputStream(raw, CPIO_NAME_ENCODING).use { cpio ->
                 var entry = cpio.nextEntry
@@ -128,10 +132,13 @@ class CpioVirtualFileSystem(
         val newName = normalizeRelativeName(tempDir, target)
         entryMetadata.renameEntryKeys(oldName, newName)
         recordedTimes.renameEntryKeys(oldName, newName)
+        hardLinkGroups.rename(oldName, newName)
         unresolvedSymlinks.renameEntryKeys(oldName, newName)
     }
 
     override fun repack(from: Path) {
+        val linkSets = hardLinkGroups.linkSets(from)
+        var lastInode = 0L
         repackAtomically(archivePath) { target ->
             Files.newOutputStream(target).buffered().use { raw ->
                 CpioArchiveOutputStream(raw, CPIO_NAME_ENCODING).use { cpio ->
@@ -141,16 +148,26 @@ class CpioVirtualFileSystem(
                             val linkTarget = Files.readSymbolicLink(path).toString().replace('\\', '/')
                             val time = recordedTimes[relativeName]
                                 ?: Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS)
-                            writeSymlinkEntry(cpio, relativeName, linkTarget, time)
+                            writeSymlinkEntry(cpio, relativeName, linkTarget, time, ++lastInode)
                         } else {
                             val attrs = Files.readAttributes(path, BasicFileAttributes::class.java)
                             val entry = CpioArchiveEntry(relativeName)
+                            val linkSet = linkSets[relativeName]
+                            if (linkSet == null) {
+                                entry.inode = ++lastInode
+                            } else {
+                                if (linkSet.inode == 0L) linkSet.inode = ++lastInode
+                                linkSet.written++
+                                entry.inode = linkSet.inode
+                                entry.numberOfLinks = linkSet.size.toLong()
+                            }
+                            val carriesData = !attrs.isDirectory && (linkSet == null || linkSet.written == linkSet.size)
                             if (attrs.isDirectory) {
                                 entry.size = 0
                                 entry.mode = metadata?.mode?.takeIf { it.isType(CpioConstants.C_ISDIR) }
                                     ?: DEFAULT_DIR_MODE
                             } else {
-                                entry.size = attrs.size()
+                                entry.size = if (carriesData) attrs.size() else 0
                                 val special = metadata?.takeIf { attrs.size() == 0L && it.mode.isSpecial() }
                                 if (special != null) {
                                     entry.remoteDeviceMaj = special.deviceMajor
@@ -166,7 +183,7 @@ class CpioVirtualFileSystem(
                                 ?: attrs.lastModifiedTime()
                             entry.time = time.toMillis() / 1000
                             cpio.putArchiveEntry(entry)
-                            if (!attrs.isDirectory) {
+                            if (carriesData) {
                                 Files.copy(path, cpio)
                             }
                             cpio.closeArchiveEntry()
@@ -174,7 +191,7 @@ class CpioVirtualFileSystem(
                     }
                     for ((relativeName, linkTarget) in unresolvedSymlinks) {
                         if (Files.exists(from.resolve(relativeName), LinkOption.NOFOLLOW_LINKS)) continue
-                        writeSymlinkEntry(cpio, relativeName, linkTarget, recordedTimes[relativeName])
+                        writeSymlinkEntry(cpio, relativeName, linkTarget, recordedTimes[relativeName], ++lastInode)
                     }
                 }
             }
@@ -186,6 +203,7 @@ class CpioVirtualFileSystem(
         relativeName: String,
         linkTarget: String,
         time: FileTime?,
+        inode: Long,
     ) {
         val body = linkTarget.toByteArray(Charsets.UTF_8)
         val entry = CpioArchiveEntry(relativeName)
@@ -195,6 +213,7 @@ class CpioVirtualFileSystem(
         entry.setUID(entryMetadata[relativeName]?.uid ?: 0)
         entry.setGID(entryMetadata[relativeName]?.gid ?: 0)
         time?.let { entry.time = it.toMillis() / 1000 }
+        entry.inode = inode
         cpio.putArchiveEntry(entry)
         cpio.write(body)
         cpio.closeArchiveEntry()

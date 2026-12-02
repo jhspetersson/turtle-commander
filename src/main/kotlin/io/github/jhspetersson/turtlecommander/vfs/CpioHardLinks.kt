@@ -6,7 +6,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
-internal class CpioHardLinks {
+internal class CpioHardLinks(private val onLinked: (link: Path, source: Path) -> Unit = { _, _ -> }) {
 
     private data class Key(val deviceMaj: Long, val deviceMin: Long, val inode: Long)
 
@@ -46,6 +46,7 @@ internal class CpioHardLinks {
         Files.deleteIfExists(path)
         try {
             Files.createLink(path, source)
+            onLinked(path, source)
         } catch (_: Exception) {
             Files.copy(source, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
         }

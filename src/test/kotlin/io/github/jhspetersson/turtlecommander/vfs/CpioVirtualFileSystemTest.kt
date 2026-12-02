@@ -350,7 +350,7 @@ class CpioVirtualFileSystemTest {
                 }
             }
         }
-        assertEquals("shared body".length.toLong(), sizes["bin/one"])
+        assertEquals(0L, sizes["bin/one"])
         assertEquals("shared body".length.toLong(), sizes["bin/two"])
         assertEquals("shared body", Files.readString(cpioVfs.getPath("/bin/one")))
         assertEquals("shared body", Files.readString(cpioVfs.getPath("/bin/two")))
