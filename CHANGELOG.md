@@ -9,6 +9,7 @@
 - In the tree view, with files marked, copy, move and delete no longer also take the unmarked file under the cursor
 - Refreshing a folder keeps the marked files and the quick filter
 - A tab showing all nested files notices changes deep in the tree when you return to it, and no longer rereads an unchanged tree
+- Refresh updates the colors given by "contains" rules
 
 ## [0.7.130] - 2026-12-02
 

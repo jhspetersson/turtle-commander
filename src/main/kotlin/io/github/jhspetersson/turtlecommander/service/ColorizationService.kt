@@ -68,6 +68,10 @@ class ColorizationResolver {
         synchronized(childCache) { childCache.remove(directory) }
     }
 
+    fun invalidateChildrenOf(directory: Path) {
+        synchronized(childCache) { childCache.keys.removeIf { it.parent == directory } }
+    }
+
     fun clearCache() {
         synchronized(childCache) { childCache.clear() }
     }
@@ -122,7 +126,7 @@ class ColorizationResolver {
 @Service(Service.Level.APP)
 class ColorizationService {
 
-    private val resolver = ColorizationResolver().apply {
+    internal val resolver = ColorizationResolver().apply {
         loadAsync = { ApplicationManager.getApplication().executeOnPooledThread(it) }
         onChildrenLoaded = { fireChildrenLoaded() }
     }
@@ -163,6 +167,10 @@ class ColorizationService {
 
     fun refreshSnapshot() {
         snapshot = computeSnapshot()
+    }
+
+    fun invalidateChildrenOf(directory: Path) {
+        resolver.invalidateChildrenOf(directory)
     }
 
     private fun computeSnapshot(): Snapshot {

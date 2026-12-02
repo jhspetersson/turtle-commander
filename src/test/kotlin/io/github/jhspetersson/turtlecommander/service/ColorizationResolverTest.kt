@@ -131,6 +131,21 @@ class ColorizationResolverTest {
     }
 
     @Test
+    fun `invalidateChildrenOf drops the listings of that directory's children only`() {
+        val resolver = ColorizationResolver()
+        resolver.readChildNames = { _ -> listOf(".git") }
+        val inside = dirEntry(Paths.get("work", "repo"))
+        val elsewhere = dirEntry(Paths.get("other", "repo"))
+        resolver.resolve(inside, listOf(gitRule), ColorizationMode.WINNER, enabled = true)
+        resolver.resolve(elsewhere, listOf(gitRule), ColorizationMode.WINNER, enabled = true)
+
+        resolver.invalidateChildrenOf(Paths.get("work"))
+
+        assertFalse(resolver.isCached(inside.path))
+        assertTrue(resolver.isCached(elsewhere.path))
+    }
+
+    @Test
     fun `clearCache drops everything`() {
         val resolver = ColorizationResolver()
         resolver.readChildNames = { _ -> listOf(".git") }

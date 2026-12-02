@@ -32,6 +32,7 @@ import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.operation.FileTimestamps
 import io.github.jhspetersson.turtlecommander.operation.TimestampRequest
 import io.github.jhspetersson.turtlecommander.operation.CdCommand
+import io.github.jhspetersson.turtlecommander.service.ColorizationService
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.service.FileOperationService
 import io.github.jhspetersson.turtlecommander.service.ThumbnailCache
@@ -1637,6 +1638,7 @@ class FileTab(
     fun refresh(requestFocus: Boolean = true) {
         invalidateFreeSpaceCache()
         ThumbnailCache.getInstance().evictDirectory(currentPath)
+        ColorizationService.getInstance().invalidateChildrenOf(currentPath)
         val vfs = currentVfs
         if (vfs != null) {
             val relativePath = vfsRelativePath(vfs, currentPath)
