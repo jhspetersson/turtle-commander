@@ -9,6 +9,7 @@
 - A tar archive with sparse files shows their real size and is no longer rewritten after one of them is read
 - Saving a changed tar, cpio, zip or 7z archive no longer resets the dates of its folders and symbolic links
 - Hard links in tar and cpio archives stay hard links when the archive is saved, instead of becoming full copies
+- A PAK archive with repeated names or entries pointing outside the file opens read-only instead of losing them on save
 
 ## [0.7.129] - 2026-12-01
 

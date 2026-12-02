@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
@@ -104,6 +105,9 @@ class PakVirtualFileSystem(
                 val entryPath = resolveEntryPath(into, entry.name) ?: return@forEachIndexed
                 try {
                     entryPath.parent?.let { Files.createDirectories(it) }
+                    if (Files.exists(entryPath, LinkOption.NOFOLLOW_LINKS)) {
+                        reportUnextractable(entry.name, IOException("the archive has more than one entry with this name"))
+                    }
                     // PAK directories can repeat a name; the eager extractor truncated and
                     // rewrote, so the last occurrence wins here too.
                     Files.deleteIfExists(entryPath)
@@ -333,7 +337,7 @@ class PakVirtualFileSystem(
                 .replace('\\', '/')
             if (name.isEmpty()) continue
             if (offset + size > fileLength) {
-                thisLogger().debug("Skipping out-of-bounds pak entry: $name")
+                reportUnextractable(name, IOException("its data lies outside the archive"))
                 continue
             }
             result.add(PakEntry(name, offset, size))
