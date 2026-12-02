@@ -11,6 +11,7 @@
 - Hard links in tar and cpio archives stay hard links when the archive is saved, instead of becoming full copies
 - A PAK archive with repeated names or entries pointing outside the file opens read-only instead of losing them on save
 - Static libraries made by BSD or macOS ar open writable with their real member names, and their symbol table is kept up to date instead of going stale
+- Moving a symbolic link onto a file of the same name in a zip no longer deletes that file before failing
 
 ## [0.7.129] - 2026-12-01
 

@@ -1102,6 +1102,9 @@ class FileOperationService(
             // Recreate the link node on the target side rather than following it:
             // isDirectory() on a dir link would otherwise route it through the recursive
             // copy+delete below, duplicating the target's content and then deleting it.
+            if (source.fileSystem.provider() != target.fileSystem.provider()) {
+                throw IOException("\"${source.fileName}\" is a symbolic link, and links cannot be stored there")
+            }
             if (replaceExisting) deleteIfExistsClearingReadOnly(target)
             copyPreservingAttributes(source, target, replaceExisting = false, nofollow = true)
             deleteClearingReadOnly(source)
