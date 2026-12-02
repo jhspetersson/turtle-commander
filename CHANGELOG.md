@@ -10,6 +10,7 @@
 - Saving a changed tar, cpio, zip or 7z archive no longer resets the dates of its folders and symbolic links
 - Hard links in tar and cpio archives stay hard links when the archive is saved, instead of becoming full copies
 - A PAK archive with repeated names or entries pointing outside the file opens read-only instead of losing them on save
+- Static libraries made by BSD or macOS ar open writable with their real member names, and their symbol table is kept up to date instead of going stale
 
 ## [0.7.129] - 2026-12-01
 
