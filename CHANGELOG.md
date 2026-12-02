@@ -11,6 +11,7 @@
 - A tab showing all nested files notices changes deep in the tree when you return to it, and no longer rereads an unchanged tree
 - Refresh updates the colors given by "contains" rules
 - A changed image gets a new thumbnail without a manual refresh
+- Dragging files out of a tar, 7z or similar archive no longer freezes the IDE while they are read
 
 ## [0.7.130] - 2026-12-02
 

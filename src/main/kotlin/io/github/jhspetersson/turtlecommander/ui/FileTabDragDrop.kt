@@ -124,8 +124,8 @@ internal class FileEntryTransferable(
 
     /**
      * Runs [exportFiles] under a cancellable modal progress when that is both needed and
-     * possible. Needed: only when some entry lives on a non-default filesystem and real
-     * extraction work is coming. Possible: only on the EDT — same-JVM drop targets (the IDE
+     * possible. Needed: only when some entry lives in an archive (a non-default filesystem,
+     * or the temp dir of an open archive whose files may still have to be read in). Possible: only on the EDT — same-JVM drop targets (the IDE
      * project tree, the editor) request the flavor there, and a synchronous progress dialog
      * is exactly the tool that keeps the UI painting while the work runs on a pooled thread.
      * Requests from external applications (OS file manager) arrive on the AWT toolkit thread
@@ -136,7 +136,9 @@ internal class FileEntryTransferable(
      * are left to the usual delete-on-exit / stale-sweep cleanup.
      */
     private fun exportFilesWithProgress(): List<File> {
-        val needsExtraction = entries.any { it.path.fileSystem != FileSystems.getDefault() }
+        val needsExtraction = entries.any {
+            it.path.fileSystem != FileSystems.getDefault() || OpenVfsRegistry.isInsideVfs(it.path)
+        }
         val application = ApplicationManager.getApplication()
         if (!needsExtraction || application == null || !application.isDispatchThread) {
             return exportFiles(null)
