@@ -90,6 +90,21 @@ class FileOperationService(
 
     private var listingEpoch = 0L
 
+    private class NestedListingStamp(val directories: Map<Path, FileTime?>, val timestamp: Long)
+
+    private val nestedListingStamps = object : LinkedHashMap<Path, NestedListingStamp>(CACHE_MAX_SIZE, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Path, NestedListingStamp>): Boolean =
+            size > CACHE_MAX_SIZE
+    }
+
+    fun isNestedListingFresh(directory: Path): Boolean {
+        val stamp = synchronized(listingCache) { nestedListingStamps[directory] } ?: return false
+        if (clock() - stamp.timestamp > CACHE_TTL_MS) return false
+        return stamp.directories.all { (path, recorded) ->
+            recorded != null && runCatching { directoryStamp(path) }.getOrNull() == recorded
+        }
+    }
+
     fun launch(block: suspend CoroutineScope.() -> Unit): Job = cs.launch(block = block)
 
     suspend fun listFiles(directory: Path, forceRefresh: Boolean = false): List<FileEntry> = withContext(Dispatchers.IO) {
@@ -143,10 +158,15 @@ class FileOperationService(
         val needs = entryReadNeeds()
         val files = mutableListOf<FileEntry>()
         val start = resolveWalkRoot(directory)
+        val epoch = synchronized(listingCache) { listingEpoch }
+        val walked = HashMap<Path, FileTime?>()
         try {
             walkFileTree(start, object : SimpleFileVisitor<Path>() {
-                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult =
-                    if (dir == start) FileVisitResult.CONTINUE else descendUnlessCycle(dir, attrs)
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    val result = if (dir == start) FileVisitResult.CONTINUE else descendUnlessCycle(dir, attrs)
+                    if (result == FileVisitResult.CONTINUE) walked[dir] = runCatching { directoryStamp(dir) }.getOrNull()
+                    return result
+                }
 
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                     // buildFileEntry follows symlinks to classify them, so a link to a directory
@@ -158,6 +178,9 @@ class FileOperationService(
                 override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult =
                     FileVisitResult.CONTINUE
             })
+            synchronized(listingCache) {
+                if (epoch == listingEpoch) nestedListingStamps[directory] = NestedListingStamp(walked, clock())
+            }
         } catch (e: IOException) {
             thisLogger().debug("Cannot walk directory $directory: ${e.message}")
         }
@@ -335,6 +358,7 @@ class FileOperationService(
     fun invalidateListingCache(directory: Path) {
         synchronized(listingCache) {
             listingCache.remove(directory)
+            nestedListingStamps.keys.removeIf { directory.startsWith(it) }
             listingEpoch++
         }
     }
@@ -343,6 +367,12 @@ class FileOperationService(
         val prefix = root.toAbsolutePath().normalize()
         synchronized(listingCache) {
             listingCache.keys.removeIf { runCatching { it.toAbsolutePath().normalize().startsWith(prefix) }.getOrDefault(false) }
+            nestedListingStamps.keys.removeIf {
+                runCatching {
+                    val nestedRoot = it.toAbsolutePath().normalize()
+                    nestedRoot.startsWith(prefix) || prefix.startsWith(nestedRoot)
+                }.getOrDefault(false)
+            }
             listingEpoch++
         }
     }
@@ -350,6 +380,7 @@ class FileOperationService(
     fun clearListingCache() {
         synchronized(listingCache) {
             listingCache.clear()
+            nestedListingStamps.clear()
             listingEpoch++
         }
     }

@@ -1690,7 +1690,11 @@ class FileTab(
         val path = currentPath
         val generation = navigationGeneration.get()
         fileOps.launch {
-            if (withContext(Dispatchers.IO) { fileOps.isListingCacheFresh(path) }) return@launch
+            val nested = showAllNestedFiles
+            val fresh = withContext(Dispatchers.IO) {
+                if (nested) fileOps.isNestedListingFresh(path) else fileOps.isListingCacheFresh(path)
+            }
+            if (fresh) return@launch
             if (generation != navigationGeneration.get() || currentVfs != null) return@launch
             navigateTo(path, requestFocus = false)
         }
@@ -1911,10 +1915,6 @@ class FileTab(
      */
     internal fun clearColumnState() = tabColumnStates.clear()
 
-    /**
-     * Toggles "show all nested files" and re-lists [currentPath] with the new mode. The recursive
-     * listing isn't cached, so this always reflects the current subtree.
-     */
     fun setShowAllNestedFiles(enabled: Boolean) {
         if (showAllNestedFiles == enabled) return
         showAllNestedFiles = enabled
