@@ -1,6 +1,7 @@
 package io.github.jhspetersson.turtlecommander.ui
 
 import io.github.jhspetersson.turtlecommander.util.FileNameGlobMatcher
+import io.github.jhspetersson.turtlecommander.util.walkDirectoryTotals
 
 import com.intellij.openapi.actionSystem.ActionGroup
 import com.intellij.openapi.actionSystem.ActionManager
@@ -10,12 +11,7 @@ import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.nio.file.FileVisitResult
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.attribute.BasicFileAttributes
 import javax.swing.DefaultListModel
 import javax.swing.DefaultListSelectionModel
 import javax.swing.JList
@@ -465,22 +461,7 @@ fun FileTab.restoreSavedSelection() {
     applyMarksForCurrentView()
 }
 
-internal fun walkDirectorySize(directory: Path): Long {
-    var total = 0L
-    try {
-        Files.walkFileTree(directory, object : SimpleFileVisitor<Path>() {
-            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                total += attrs.size()
-                return FileVisitResult.CONTINUE
-            }
-            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
-                return FileVisitResult.CONTINUE
-            }
-        })
-    } catch (_: Exception) {
-    }
-    return total
-}
+internal fun walkDirectorySize(directory: Path): Long = walkDirectoryTotals(directory).bytes
 
 internal fun FileTab.calculateDirectorySize(entry: FileEntry) {
     if (!entry.isDirectory || entry.isParentLink) return

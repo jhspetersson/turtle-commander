@@ -1079,6 +1079,9 @@ class FileOperationService(
         OpenVfsRegistry.materializeTreeIfNeeded(source)
         walkFileTree(source, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (dir != source && descendUnlessCycle(dir, attrs) == FileVisitResult.SKIP_SUBTREE) {
+                    return FileVisitResult.SKIP_SUBTREE
+                }
                 val relativePath = source.relativize(dir).toString()
                 val targetDir = if (relativePath.isEmpty()) target else target.resolve(relativePath)
                 try {

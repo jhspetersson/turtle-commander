@@ -28,13 +28,44 @@ internal fun renameInPlace(source: Path, target: Path): Path {
     return if (sameEntry) Files.move(source, target, StandardCopyOption.ATOMIC_MOVE) else Files.move(source, target)
 }
 
-internal fun linksBackToAncestor(dir: Path): Boolean = runCatching {
-    val parent = dir.toAbsolutePath().parent ?: return false
-    parent.toRealPath().startsWith(dir.toRealPath())
-}.getOrDefault(false)
+internal fun linksBackToAncestor(dir: Path): Boolean {
+    val real = runCatching { dir.toRealPath() }.getOrNull() ?: return false
+    return generateSequence(dir.toAbsolutePath().parent) { it.parent }.any { ancestor ->
+        runCatching { ancestor.toRealPath().startsWith(real) }.getOrDefault(false)
+    }
+}
 
 internal fun descendUnlessCycle(dir: Path, attrs: BasicFileAttributes): FileVisitResult =
     if (attrs.isOther && linksBackToAncestor(dir)) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+
+internal class DirectoryTotals(val bytes: Long, val files: Long, val directories: Long)
+
+internal fun walkDirectoryTotals(directory: Path, isCancelled: () -> Boolean = { false }): DirectoryTotals {
+    var bytes = 0L
+    var files = 0L
+    var directories = 0L
+    try {
+        Files.walkFileTree(directory, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (isCancelled()) return FileVisitResult.TERMINATE
+                if (dir == directory) return FileVisitResult.CONTINUE
+                directories++
+                return descendUnlessCycle(dir, attrs)
+            }
+
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (isCancelled()) return FileVisitResult.TERMINATE
+                files++
+                bytes += attrs.size()
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+        })
+    } catch (_: Exception) {
+    }
+    return DirectoryTotals(bytes, files, directories)
+}
 
 suspend fun countFiles(sources: List<Path>, traverseJunctions: Boolean = true): Int = withContext(Dispatchers.IO) {
     var count = 0

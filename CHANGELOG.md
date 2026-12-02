@@ -12,6 +12,7 @@
 - Refresh updates the colors given by "contains" rules
 - A changed image gets a new thumbnail without a manual refresh
 - Dragging files out of a tar, 7z or similar archive no longer freezes the IDE while they are read
+- Folder sizes, Properties, search, pack and moves between file systems no longer run in circles through junctions that point at each other
 
 ## [0.7.130] - 2026-12-02
 

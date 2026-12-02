@@ -13,14 +13,12 @@ import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.ui.installStandardContextMenu
 import io.github.jhspetersson.turtlecommander.util.DateTimeFormatters
 import io.github.jhspetersson.turtlecommander.util.formatSize
+import io.github.jhspetersson.turtlecommander.util.walkDirectoryTotals
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.Font
-import java.io.IOException
-import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.Action
@@ -154,30 +152,10 @@ class PropertiesDialog(
         else "${formatSize(entry.size)} (${"%,d".format(entry.size)} bytes)"
 
     private fun computeAndShowDirSize() {
-        var bytes = 0L
-        var files = 0L
-        var dirs = 0L
-        try {
-            Files.walkFileTree(entry.path, object : SimpleFileVisitor<Path>() {
-                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    if (cancelled.get()) return FileVisitResult.TERMINATE
-                    files++
-                    bytes += attrs.size()
-                    return FileVisitResult.CONTINUE
-                }
-
-                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    if (cancelled.get()) return FileVisitResult.TERMINATE
-                    if (dir != entry.path) dirs++
-                    return FileVisitResult.CONTINUE
-                }
-
-                override fun visitFileFailed(file: Path, exc: IOException) = FileVisitResult.CONTINUE
-            })
-        } catch (_: Exception) {
-            // Permission denied on the root, or path no longer exists — show
-            // what we have so far.
-        }
+        val totals = walkDirectoryTotals(entry.path) { cancelled.get() }
+        val bytes = totals.bytes
+        val files = totals.files
+        val dirs = totals.directories
         if (cancelled.get()) return
         val text = "${formatSize(bytes)} (${"%,d".format(bytes)} bytes), $files files, $dirs folders"
         SwingUtilities.invokeLater {
