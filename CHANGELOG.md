@@ -10,6 +10,7 @@
 - Refreshing a folder keeps the marked files and the quick filter
 - A tab showing all nested files notices changes deep in the tree when you return to it, and no longer rereads an unchanged tree
 - Refresh updates the colors given by "contains" rules
+- A changed image gets a new thumbnail without a manual refresh
 
 ## [0.7.130] - 2026-12-02
 

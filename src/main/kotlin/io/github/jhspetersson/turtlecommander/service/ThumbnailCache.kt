@@ -92,6 +92,9 @@ class ThumbnailCache(private val scope: CoroutineScope) {
         return memoryCache.get(path)
     }
 
+    fun isCurrent(path: Path, lastModified: FileTime?): Boolean =
+        memoryCache.isCurrent(path, lastModified?.toMillis() ?: 0L)
+
     /**
      * Drop the in-memory icon cache without touching the on-disk cache. Called
      * when the user changes the thumbnail size preset so visible cells re-render
@@ -114,24 +117,25 @@ class ThumbnailCache(private val scope: CoroutineScope) {
      */
     fun requestThumbnail(path: Path, lastModified: FileTime?, isStillVisible: () -> Boolean, onReady: () -> Unit): Boolean {
         val stamp = lastModified?.toMillis() ?: 0L
-        if (memoryCache.containsKey(path)) return false
+        if (memoryCache.isCurrent(path, stamp)) return false
         if (isKnownUndecodable(path, stamp)) return false
         if (!loading.add(path)) return false
 
         scope.launch(thumbnailDispatcher) {
             try {
-                if (memoryCache.containsKey(path)) return@launch
+                if (memoryCache.isCurrent(path, stamp)) return@launch
                 if (!isStillVisible()) return@launch
                 ensureActive()
                 val generation = memoryCache.generation()
                 val icon = loadOrCreateThumbnail(path, lastModified, currentSize())
                 if (icon == null) {
                     rememberUndecodable(path, stamp)
+                    memoryCache.removeIf { it == path }
                     return@launch
                 }
                 ensureActive()
                 val bytes = (icon as? HighQualityImageIcon)?.retainedBytes ?: 0L
-                if (!memoryCache.putIfCurrent(path, icon, bytes, generation)) loading.remove(path)
+                if (!memoryCache.putIfCurrent(path, icon, bytes, stamp, generation)) loading.remove(path)
                 withContext(Dispatchers.EDT) { onReady() }
             } catch (e: CancellationException) {
                 throw e
@@ -382,7 +386,7 @@ class ThumbnailCache(private val scope: CoroutineScope) {
      */
     private class BoundedIconCache(private val budgetBytes: () -> Long) {
 
-        private class Entry(val icon: Icon, val bytes: Long)
+        private class Entry(val icon: Icon, val bytes: Long, val stamp: Long)
 
         private val entries = LinkedHashMap<Path, Entry>(64, 0.75f, true)
         private var totalBytes = 0L
@@ -395,13 +399,18 @@ class ThumbnailCache(private val scope: CoroutineScope) {
         fun get(path: Path): Icon? = entries[path]?.icon
 
         @Synchronized
-        fun containsKey(path: Path): Boolean = entries.containsKey(path)
+        fun isCurrent(path: Path, stamp: Long): Boolean = entries[path]?.stamp == stamp
 
         @Synchronized
-        fun putIfCurrent(path: Path, icon: Icon, bytes: Long, expectedGeneration: Long): Boolean {
+        fun putIfCurrent(path: Path, icon: Icon, bytes: Long, stamp: Long, expectedGeneration: Long): Boolean {
             if (generation != expectedGeneration) return false
-            if (entries.containsKey(path)) return true
-            entries[path] = Entry(icon, bytes)
+            val existing = entries[path]
+            if (existing != null) {
+                if (existing.stamp == stamp) return true
+                entries.remove(path)
+                totalBytes -= existing.bytes
+            }
+            entries[path] = Entry(icon, bytes, stamp)
             totalBytes += bytes
             val budget = budgetBytes()
             val iterator = entries.entries.iterator()

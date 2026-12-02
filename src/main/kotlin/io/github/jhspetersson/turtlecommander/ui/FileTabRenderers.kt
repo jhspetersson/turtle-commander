@@ -395,7 +395,7 @@ internal class FileThumbnailCellRenderer(private val tab: FileTab) : ListCellRen
         val thumbnail = if (!entry.isDirectory && !entry.isParentLink && ThumbnailCache.isImageFile(entry.name)) {
             val thumbnailCache = ThumbnailCache.getInstance()
             val cached = thumbnailCache.getCachedThumbnail(entry.path)
-            if (cached == null) {
+            if (cached == null || !thumbnailCache.isCurrent(entry.path, entry.lastModified)) {
                 thumbnailCache.requestThumbnail(
                     entry.path, entry.lastModified,
                     isStillVisible = {

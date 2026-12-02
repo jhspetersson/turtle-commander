@@ -97,6 +97,24 @@ class ThumbnailCacheStalenessTest : BasePlatformTestCase() {
         }
     }
 
+    fun testAChangedImageGetsANewThumbnail() {
+        val image = writeImage(tmp, "photo.png", 1)
+        load(image)
+        pollUntil("first load to finish") { !cache.isLoading(image) }
+        val first = cache.getCachedThumbnail(image)
+        val firstTime = Files.getLastModifiedTime(image)
+        assertFalse(cache.requestThumbnail(image, firstTime, { true }, {}))
+
+        Files.write(image, pngBytes(2))
+        val changed = FileTime.fromMillis(firstTime.toMillis() + 10_000)
+        Files.setLastModifiedTime(image, changed)
+
+        assertTrue(cache.requestThumbnail(image, changed, { true }, {}))
+        pollUntil("new thumbnail") { !cache.isLoading(image) && cache.getCachedThumbnail(image) !== first }
+        assertNotNull(cache.getCachedThumbnail(image))
+        assertFalse(cache.requestThumbnail(image, changed, { true }, {}))
+    }
+
     fun testThumbnailDecodedBeforeSizeChangeIsNotCachedAfterIt() {
         val vfs = GatedVfs(tmp.resolve("gated"))
         val image = writeImage(vfs.root, "photo.png", 1)
