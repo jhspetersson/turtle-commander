@@ -1113,13 +1113,13 @@ class FileTab(
         (table.rowSorter as? ParentPinningRowSorter)?.sort()
     }
 
-    private fun applyFilter() {
+    private fun quickFiltered(entries: List<FileEntry>): List<FileEntry> {
         val pattern = quickFilterBar.text.trim()
-        val filtered = if (pattern.isEmpty()) {
+        return if (pattern.isEmpty()) {
             cachedFilterGlob = null
             cachedFilterMatcher = null
             quickFilterBar.setError(false)
-            allEntries
+            entries
         } else {
             val glob = wrapAsSubstringGlobIfPlain(pattern)
             val cached = cachedFilterMatcher
@@ -1146,13 +1146,17 @@ class FileTab(
                 m
             }
             if (matcher == null) {
-                allEntries
+                entries
             } else {
-                allEntries.filter { entry ->
+                entries.filter { entry ->
                     entry.isParentLink || matcher.matches(entry.name)
                 }
             }
         }
+    }
+
+    private fun applyFilter() {
+        val filtered = quickFiltered(allEntries)
 
         val selectedName = getSelectedEntry()?.name
 
@@ -1478,6 +1482,7 @@ class FileTab(
                 saveColumnState()
             }
 
+            val sameDirectory = initialized && path == currentPath
             currentPath = path
 
             // Update path display
@@ -1494,28 +1499,25 @@ class FileTab(
             }
 
             allEntries = entries
-            filteredEntries = entries
             directorySizes.clear()
-            // Drop marks on directory change so they don't accumulate across navigations.
-            // (Path-keyed marks would survive technically, but that's poor UX — users expect
-            // a fresh slate when they cd somewhere new.)
-            clearAllToggledMarks()
-            // Hide filter on navigation
-            if (quickFilterBar.isVisible) {
-                quickFilterBar.deactivateSilently()
+            if (sameDirectory) {
+                val listed = entries.mapTo(HashSet()) { it.path }
+                val nestedMarksShown = viewMode == ViewMode.TREE && !showAllNestedFiles
+                markedPaths.retainAll { it in listed || (nestedMarksShown && it.startsWith(path)) }
+            } else {
+                clearAllToggledMarks()
+                if (quickFilterBar.isVisible) quickFilterBar.deactivateSilently()
             }
+            val shown = if (quickFilterBar.isVisible) quickFiltered(entries) else entries
+            filteredEntries = shown
 
-            tableModel.setEntries(entries)
+            tableModel.setEntries(shown)
 
-            // Update list model. Use addAll so only one ListDataEvent is fired for the whole
-            // batch — looping addElement fires one event per entry and becomes a significant
-            // bottleneck for large directories like Downloads.
             listModel.clear()
-            listModel.addAll(entries)
+            listModel.addAll(shown)
 
-            // Update thumbnail model
             thumbnailListModel.clear()
-            thumbnailListModel.addAll(entries)
+            thumbnailListModel.addAll(shown)
 
             // Update tree model
             if (viewMode == ViewMode.TREE && !showAllNestedFiles) {
@@ -1619,6 +1621,7 @@ class FileTab(
             }
 
             initialized = true
+            if (markedPaths.isNotEmpty()) applyMarksForCurrentView()
 
             if (requestFocus) {
                 when (viewMode) {
