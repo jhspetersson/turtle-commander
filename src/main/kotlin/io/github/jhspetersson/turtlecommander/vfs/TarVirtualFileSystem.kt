@@ -101,6 +101,8 @@ class TarVirtualFileSystem(
      */
     private val entryMetadataByName = mutableMapOf<String, TarEntryMetadata>()
 
+    private val recordedTimes = mutableMapOf<String, FileTime>()
+
     init {
         openTempDir()
     }
@@ -110,6 +112,7 @@ class TarVirtualFileSystem(
         unresolvedSymlinks.clear()
         pendingEntries.clear()
         entryMetadataByName.clear()
+        recordedTimes.clear()
         val pendingSymlinks = mutableListOf<PendingSymlink>()
         val pendingHardLinks = mutableListOf<PendingHardLink>()
         inputStreamFactory(archivePath).use { raw ->
@@ -135,6 +138,11 @@ class TarVirtualFileSystem(
                         deviceMajor = entry.devMajor,
                         deviceMinor = entry.devMinor,
                     )
+                    if (entry.isSymbolicLink || entry.isDirectory) {
+                        entry.lastModifiedDate?.let {
+                            recordedTimes[normalizeRelativeName(into, entryPath)] = FileTime.fromMillis(it.time)
+                        }
+                    }
                     try {
                         if (entry.isSymbolicLink) {
                             pendingSymlinks += PendingSymlink(
@@ -354,6 +362,7 @@ class TarVirtualFileSystem(
         val oldName = normalizeRelativeName(tempDir, source)
         val newName = normalizeRelativeName(tempDir, target)
         entryMetadataByName.renameEntryKeys(oldName, newName)
+        recordedTimes.renameEntryKeys(oldName, newName)
         unresolvedSymlinks.renameEntryKeys(oldName, newName)
     }
 
@@ -403,6 +412,9 @@ class TarVirtualFileSystem(
                             val target = Files.readSymbolicLink(path)
                             val entry = TarArchiveEntry(relativeName, TarArchiveEntry.LF_SYMLINK)
                             entry.linkName = target.toString().replace('\\', '/')
+                            entry.setModTime(
+                                recordedTimes[relativeName] ?: Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS)
+                            )
                             applyRecordedMetadata(entry, relativeName)
                             tar.putArchiveEntry(entry)
                             tar.closeArchiveEntry()
@@ -419,7 +431,9 @@ class TarVirtualFileSystem(
                                 TarArchiveEntry(path, relativeName)
                             }
                             entry.size = if (attrs.isDirectory) 0 else attrs.size()
-                            entry.modTime = Date(attrs.lastModifiedTime().toMillis())
+                            entry.setModTime(
+                                recordedTimes[relativeName]?.takeIf { attrs.isDirectory } ?: attrs.lastModifiedTime()
+                            )
                             applyRecordedMetadata(entry, relativeName)
                             tar.putArchiveEntry(entry)
                             if (!attrs.isDirectory) {
@@ -434,6 +448,7 @@ class TarVirtualFileSystem(
                         if (Files.exists(from.resolve(relativeName), LinkOption.NOFOLLOW_LINKS)) continue
                         val entry = TarArchiveEntry(relativeName, TarArchiveEntry.LF_SYMLINK)
                         entry.linkName = linkTarget
+                        recordedTimes[relativeName]?.let { entry.setModTime(it) }
                         applyRecordedMetadata(entry, relativeName)
                         tar.putArchiveEntry(entry)
                         tar.closeArchiveEntry()

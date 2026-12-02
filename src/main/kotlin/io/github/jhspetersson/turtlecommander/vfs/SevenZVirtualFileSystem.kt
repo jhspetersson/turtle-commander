@@ -38,6 +38,8 @@ class SevenZipVirtualFileSystem(
 
     private val entryMetadataByName = mutableMapOf<String, EntryMetadata>()
 
+    private val recordedDirectoryTimes = mutableMapOf<String, Date>()
+
     init {
         openTempDir()
     }
@@ -76,6 +78,7 @@ class SevenZipVirtualFileSystem(
 
     private fun extractWithCommonsCompress(dir: Path, progress: VfsOpenProgress) {
         entryMetadataByName.clear()
+        recordedDirectoryTimes.clear()
         SevenZFile.builder().setPath(archivePath).get().use { sevenZ ->
             var entry = sevenZ.nextEntry
             while (entry != null) {
@@ -92,6 +95,9 @@ class SevenZipVirtualFileSystem(
                     accessDate = if (entry.hasAccessDate) entry.accessDate else null,
                 )
                 if (entry.isDirectory) {
+                    if (entry.hasLastModifiedDate) {
+                        recordedDirectoryTimes[normalizeRelativeName(dir, entryPath)] = entry.lastModifiedDate
+                    }
                     Files.createDirectories(entryPath)
                 } else {
                     Files.createDirectories(entryPath.parent)
@@ -151,9 +157,8 @@ class SevenZipVirtualFileSystem(
                     name = relativeName + if (attrs.isDirectory) "/" else ""
                     isDirectory = attrs.isDirectory
                     if (!attrs.isDirectory) size = attrs.size()
-                    if (attrs.lastModifiedTime() != null) {
-                        lastModifiedDate = Date(attrs.lastModifiedTime().toMillis())
-                    }
+                    lastModifiedDate = recordedDirectoryTimes[relativeName]?.takeIf { attrs.isDirectory }
+                        ?: Date(attrs.lastModifiedTime().toMillis())
                 }
                 applyRecordedMetadata(entry, relativeName)
                 out.putArchiveEntry(entry)
@@ -170,6 +175,7 @@ class SevenZipVirtualFileSystem(
         val oldName = normalizeRelativeName(tempDir, source)
         val newName = normalizeRelativeName(tempDir, target)
         entryMetadataByName.renameEntryKeys(oldName, newName)
+        recordedDirectoryTimes.renameEntryKeys(oldName, newName)
     }
 
     override fun entryMetadata(path: Path): ArchiveEntryMetadata? {

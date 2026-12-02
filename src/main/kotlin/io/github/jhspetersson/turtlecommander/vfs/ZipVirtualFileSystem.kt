@@ -267,6 +267,8 @@ class ZipExtractVirtualFileSystem(
      */
     private val entryUnixModeByName = ConcurrentHashMap<String, Int>()
 
+    private val recordedDirectoryTimes = ConcurrentHashMap<String, Long>()
+
     /**
      * Kept open for the VFS lifetime so [materialize] can stream individual entries without
      * re-parsing the central directory on every call. Re-created by [extract] (which runs
@@ -288,6 +290,7 @@ class ZipExtractVirtualFileSystem(
         closeReader()
         pendingEntries.clear()
         entryUnixModeByName.clear()
+        recordedDirectoryTimes.clear()
         val zip = openReader()
         try {
             // Iterating the (already in-memory) central directory twice is cheaper than
@@ -315,6 +318,8 @@ class ZipExtractVirtualFileSystem(
                     if (entry.isDirectory) {
                         Files.createDirectories(entryPath)
                         if (entry.lastModifiedDate != null) {
+                            recordedDirectoryTimes[into.relativize(entryPath).toString().replace('\\', '/')] =
+                                entry.lastModifiedDate.time
                             Files.setLastModifiedTime(entryPath, FileTime.fromMillis(entry.lastModifiedDate.time))
                         }
                     } else {
@@ -398,6 +403,7 @@ class ZipExtractVirtualFileSystem(
         val oldName = tempDir.relativize(source).toString().replace('\\', '/')
         val newName = tempDir.relativize(target).toString().replace('\\', '/')
         entryUnixModeByName.renameEntryKeys(oldName, newName)
+        recordedDirectoryTimes.renameEntryKeys(oldName, newName)
     }
 
     override fun entryMetadata(path: Path): ArchiveEntryMetadata? =
@@ -432,7 +438,8 @@ class ZipExtractVirtualFileSystem(
                     val attrs = Files.readAttributes(path, BasicFileAttributes::class.java)
                     val entryName = if (attrs.isDirectory) "$relativeName/" else relativeName
                     val entry = ZipArchiveEntry(entryName)
-                    entry.time = attrs.lastModifiedTime().toMillis()
+                    entry.time = recordedDirectoryTimes[relativeName]?.takeIf { attrs.isDirectory }
+                        ?: attrs.lastModifiedTime().toMillis()
                     entryUnixModeByName[relativeName]?.let { entry.unixMode = it }
                     if (!attrs.isDirectory) {
                         entry.size = attrs.size()
