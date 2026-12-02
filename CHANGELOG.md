@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- In the tree view, with files marked, copy, move and delete no longer also take the unmarked file under the cursor
+
 ## [0.7.130] - 2026-12-02
 
 ### Fixed

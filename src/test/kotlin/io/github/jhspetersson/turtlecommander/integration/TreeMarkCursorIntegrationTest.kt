@@ -10,6 +10,8 @@ import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
 import io.github.jhspetersson.turtlecommander.ui.ViewMode
+import io.github.jhspetersson.turtlecommander.ui.getSelectedEntries
+import io.github.jhspetersson.turtlecommander.ui.getSelectedEntry
 import io.github.jhspetersson.turtlecommander.ui.setViewMode
 import io.github.jhspetersson.turtlecommander.ui.toggleSelection
 import io.github.jhspetersson.turtlecommander.ui.toggleSelectionAndMoveDown
@@ -104,5 +106,16 @@ class TreeMarkCursorIntegrationTest : BasePlatformTestCase() {
 
         assertTrue(markedNames().isEmpty())
         assertEquals("b.txt", nameAt(tab.tree.leadSelectionRow))
+    }
+
+    fun testTheCursorRowIsNotPartOfTheMarkedSelection() {
+        tab.tree.setSelectionRow(rowOf("a.txt"))
+        tab.toggleSelectionAndMoveDown()
+
+        tab.tree.setSelectionRow(rowOf("c.txt"))
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+
+        assertEquals("c.txt", tab.getSelectedEntry()?.name)
+        assertEquals(listOf("a.txt"), tab.getSelectedEntries().map { it.name })
     }
 }

@@ -977,9 +977,9 @@ class FileTab(
                 }
             })
 
-            addTreeSelectionListener {
+            addTreeSelectionListener { event ->
                 if (!insideToggle && !insideRestore && !insideViewSwitch && hasDisplayedMarks()) {
-                    restoreTreeMarks()
+                    restoreTreeMarks(event.newLeadSelectionPath ?: tree.leadSelectionPath ?: tree.selectionPath)
                 }
                 updateStatusBar()
             }

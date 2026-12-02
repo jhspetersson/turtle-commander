@@ -21,6 +21,7 @@ import javax.swing.DefaultListSelectionModel
 import javax.swing.JList
 import javax.swing.ListSelectionModel
 import javax.swing.tree.DefaultMutableTreeNode
+import javax.swing.tree.TreePath
 
 internal fun FileTab.getSelectedEntry(): FileEntry? {
     // Prefer the lead selection index ("cursor") over the minimum selected index. With
@@ -55,10 +56,11 @@ fun FileTab.getSelectedEntries(): List<FileEntry> {
         return thumbnailList.selectedValuesList.filter { !it.isParentLink }
     }
     if (viewMode == ViewMode.TREE) {
-        return (tree.selectionPaths ?: emptyArray()).mapNotNull { path ->
+        val selected = (tree.selectionPaths ?: emptyArray()).mapNotNull { path ->
             val node = path.lastPathComponent as? DefaultMutableTreeNode
             node?.userObject as? FileEntry
         }.filter { !it.isParentLink }
+        return if (hasDisplayedMarks()) selected.filter { it.path in markedPaths } else selected
     }
     return table.selectedRows.toList()
         .map { table.convertRowIndexToModel(it) }
@@ -261,16 +263,14 @@ internal fun <T : JList<FileEntry>> FileTab.restoreListMarks(jList: T, model: De
     }
 }
 
-// JTree exposes no public setter for the lead path, so we can't visually separate the cursor
-// from the marked rows the way the table can. Instead the cursor path is appended to the
-// selection — matching the look JTree had before this rework, while still preserving the
-// persistent mark set across arrow / click navigation.
-internal fun FileTab.restoreTreeMarks() {
-    val cursorPath = tree.leadSelectionPath ?: tree.selectionPath
+internal fun FileTab.restoreTreeMarks(cursorPath: TreePath? = tree.leadSelectionPath ?: tree.selectionPath) {
     insideRestore = true
     try {
         applyToggledTreeSelection()
-        if (cursorPath != null) tree.addSelectionPath(cursorPath)
+        if (cursorPath != null) {
+            tree.addSelectionPath(cursorPath)
+            tree.leadSelectionPath = cursorPath
+        }
     } finally {
         insideRestore = false
     }
