@@ -124,24 +124,6 @@ class FileManagerStateService(
 
     override fun loadState(state: FileManagerState) {
         myState = state
-        myState.leftPanel.migrateIfNeeded()
-        myState.rightPanel.migrateIfNeeded()
-        migrateColumnStateToTabs()
-    }
-
-    private fun migrateColumnStateToTabs() {
-        if (myState.pathColumns.isEmpty()) return
-        for (panel in listOf(myState.leftPanel, myState.rightPanel)) {
-            for (tab in panel.tabs) {
-                if (tab.columnWidths.isEmpty() && tab.columnOrder.isEmpty()) {
-                    val entry = myState.pathColumns.find { it.path == tab.path }
-                    if (entry != null) {
-                        tab.columnWidths = entry.columnWidths
-                        tab.columnOrder = entry.columnOrder
-                    }
-                }
-            }
-        }
     }
 
     class FileManagerState {
@@ -152,12 +134,6 @@ class FileManagerStateService(
 
         @Tag("rightPanel")
         var rightPanel: PanelState = PanelState()
-
-        @XCollection
-        var pathColumns: MutableList<PathColumnEntry> = mutableListOf()
-
-        @XCollection(elementTypes = [String::class])
-        var favoritePaths: MutableList<String> = mutableListOf()
 
         @XCollection
         var favoriteEntries: MutableList<FavoriteEntry> = mutableListOf()
@@ -226,30 +202,6 @@ class FileManagerStateService(
         @XCollection
         var tabs: MutableList<TabState> = mutableListOf()
         var selectedTabIndex: Int = 0
-
-        // Legacy fields for backward compatibility
-        @XCollection(elementTypes = [String::class])
-        var tabPaths: MutableList<String> = mutableListOf()
-        @XCollection(elementTypes = [String::class])
-        var tabViewModes: MutableList<String> = mutableListOf()
-
-        fun migrateIfNeeded() {
-            if (tabs.isEmpty() && tabPaths.isNotEmpty()) {
-                for ((i, path) in tabPaths.withIndex()) {
-                    val mode = tabViewModes.getOrElse(i) { "TABLE" }
-                    tabs.add(TabState(path = path, viewMode = mode))
-                }
-                tabPaths.clear()
-                tabViewModes.clear()
-            }
-        }
-    }
-
-    @Tag("path-columns")
-    class PathColumnEntry {
-        var path: String = ""
-        var columnWidths: String = ""
-        var columnOrder: String = ""
     }
 
     fun getActivePanel(): FileManagerPanel? {
@@ -277,15 +229,7 @@ class FileManagerStateService(
         }
     }
 
-    private fun migrateFavoritesIfNeeded() {
-        if (myState.favoritePaths.isNotEmpty() && myState.favoriteEntries.isEmpty()) {
-            myState.favoriteEntries.addAll(myState.favoritePaths.map { FavoriteEntry(it) })
-            myState.favoritePaths.clear()
-        }
-    }
-
     fun addFavorite(path: String, color: String = "") {
-        migrateFavoritesIfNeeded()
         if (myState.favoriteEntries.none { it.path == path }) {
             myState.favoriteEntries.add(FavoriteEntry(path, color))
             fireFavoritesChanged()
@@ -293,19 +237,16 @@ class FileManagerStateService(
     }
 
     fun removeFavorite(path: String) {
-        migrateFavoritesIfNeeded()
         if (myState.favoriteEntries.removeAll { it.path == path }) {
             fireFavoritesChanged()
         }
     }
 
     fun getFavorites(): List<String> {
-        migrateFavoritesIfNeeded()
         return myState.favoriteEntries.map { it.path }
     }
 
     fun getFavoriteEntries(): List<FavoriteEntry> {
-        migrateFavoritesIfNeeded()
         return myState.favoriteEntries.toList()
     }
 
@@ -329,7 +270,6 @@ class FileManagerStateService(
     fun setFavoriteEntries(entries: List<FavoriteEntry>) {
         myState.favoriteEntries.clear()
         myState.favoriteEntries.addAll(entries)
-        myState.favoritePaths.clear()
         fireFavoritesChanged()
     }
 

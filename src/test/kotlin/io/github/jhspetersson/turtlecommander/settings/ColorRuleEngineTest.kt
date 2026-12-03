@@ -378,13 +378,6 @@ class ColorRuleEngineTest {
     }
 
     @Test
-    fun `freshBuiltinRules assigns non-default ids`() {
-        for (r in ColorRuleDefaults.freshBuiltinRules()) {
-            assertFalse("fresh should not keep default: id", ColorRuleDefaults.isDefault(r))
-        }
-    }
-
-    @Test
     fun `builtin idea-project rule resolves against synthetic dir`() {
         val idea = ColorRuleDefaults.builtinRules().first { it.id == "default:idea-project" }
         val dir = file("proj", isDir = true)

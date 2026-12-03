@@ -26,15 +26,6 @@ class ComponentStyleEditorTest {
     }
 
     @Test
-    fun `legacy size is used when style size is zero`() {
-        val editor = ComponentStyleEditor("x", ComponentStyle(), legacySize = 15)
-        val out = ComponentStyle()
-        editor.applyTo(out)
-        assertEquals(15, out.fontSize)
-        assertFalse(editor.isModified(ComponentStyle(), legacySize = 15))
-    }
-
-    @Test
     fun `reset to empty style shows default size`() {
         val editor = ComponentStyleEditor("x", ComponentStyle().apply { fontSize = 20 })
         editor.resetFrom(ComponentStyle())

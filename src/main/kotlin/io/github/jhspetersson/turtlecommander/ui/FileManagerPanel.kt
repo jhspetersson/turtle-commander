@@ -348,7 +348,6 @@ class FileManagerPanel(
                 },
             )
         }
-        panelState.migrateIfNeeded()
         // Only parse-check the saved paths here — this runs on the EDT during tool-window
         // creation, and stat'ing each path (the historical existence filter) can block for
         // seconds on a stale network share. A tab whose directory no longer exists is

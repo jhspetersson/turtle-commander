@@ -1,15 +1,10 @@
 package io.github.jhspetersson.turtlecommander.settings
 
-import java.util.UUID
-
 /**
- * Built-in ruleset for the nine project-marker directory types that turtle-commander
- * used to colorize via hardcoded logic. Used by the migration seeder so upgraded
- * installs keep their previous look, and by the "Reset to defaults" UI action.
+ * Built-in ruleset, seeded on first use and restored by the "Reset to defaults" UI action.
  */
 object ColorRuleDefaults {
 
-    /** Stable ID used by the migration seeder to detect and refresh defaults. */
     private fun defaultId(slug: String) = "default:$slug"
 
     fun isDefault(rule: ColorRule): Boolean = rule.id.startsWith("default:")
@@ -174,8 +169,4 @@ object ColorRuleDefaults {
             style = RuleStyle(fontColor = "#C9A227", iconDotColor = "#C9A227"),
         ),
     )
-
-    /** Clones the built-in rules with fresh random IDs — used by "Reset to defaults" UI action. */
-    fun freshBuiltinRules(): List<ColorRule> =
-        builtinRules().map { it.copy(id = UUID.randomUUID().toString()) }
 }

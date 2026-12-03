@@ -24,8 +24,6 @@ private const val MAX_FONT_SIZE = 48
 internal class ComponentStyleEditor(
     val label: String,
     style: ComponentStyle,
-    legacyFamily: String = "",
-    legacySize: Int = 0,
 ) {
     val fontCombo = FontComboBox(false, false, true).apply {
         preferredSize = Dimension(160, preferredSize.height)
@@ -70,13 +68,12 @@ internal class ComponentStyleEditor(
     val activeSelectedColorButton = ColorPickerButton("...")
 
     init {
-        resetFrom(style, legacyFamily, legacySize)
+        resetFrom(style)
     }
 
-    fun resetFrom(style: ComponentStyle, legacyFamily: String = "", legacySize: Int = 0) {
-        val family = style.fontFamily.ifEmpty { legacyFamily }
-        fontCombo.fontName = family.takeIf { it.isNotEmpty() }
-        val size = if (style.fontSize > 0) style.fontSize else legacySize
+    fun resetFrom(style: ComponentStyle) {
+        fontCombo.fontName = style.fontFamily.takeIf { it.isNotEmpty() }
+        val size = style.fontSize
         sizeSpinner.value = if (size > 0) size.coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE) else DEFAULT_SIZE_LABEL
         styleCombo.selectedIndex = when (style.fontStyle) {
             Font.BOLD -> 1
@@ -105,12 +102,12 @@ internal class ComponentStyleEditor(
         style.activeSelectedColor = activeSelectedColorButton.getColorHex()
     }
 
-    fun isModified(style: ComponentStyle, legacyFamily: String = "", legacySize: Int = 0): Boolean {
+    fun isModified(style: ComponentStyle): Boolean {
         val tmp = ComponentStyle()
         applyTo(tmp)
         val expected = ComponentStyle().apply {
-            fontFamily = style.fontFamily.ifEmpty { legacyFamily }
-            fontSize = if (style.fontSize > 0) style.fontSize else legacySize
+            fontFamily = style.fontFamily
+            fontSize = style.fontSize
             fontStyle = style.fontStyle
             fontColor = style.fontColor
             backgroundColor = style.backgroundColor

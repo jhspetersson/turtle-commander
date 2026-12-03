@@ -29,10 +29,6 @@ class SettingsIntegrationTest : BasePlatformTestCase() {
             it.defaultViewMode = s.defaultViewMode
             it.sortWithDirectories = s.sortWithDirectories
             it.calculateDirectorySize = s.calculateDirectorySize
-            it.panelFontFamily = s.panelFontFamily
-            it.panelFontSize = s.panelFontSize
-            it.tabFontFamily = s.tabFontFamily
-            it.tabFontSize = s.tabFontSize
         }
     }
 
@@ -83,47 +79,16 @@ class SettingsIntegrationTest : BasePlatformTestCase() {
         assertFalse(settings.state.calculateDirectorySize)
     }
 
-    @Suppress("DEPRECATION")
-    fun testLegacyAlwaysOverwriteMigratesToPolicy() {
-        // Pre-migration state: legacy boolean set to true, new field still at its default.
-        val newState = TurtleCommanderSettings.State().apply {
-            alwaysOverwriteFiles = true
-        }
-
-        settings.loadState(newState)
-
-        // loadState's migration step folds the bool into the new field and clears it.
-        assertEquals("OVERWRITE_ALL", settings.state.defaultOverwritePolicy)
-        assertFalse("legacy bool should be cleared after migration", settings.state.alwaysOverwriteFiles)
-    }
-
-    @Suppress("DEPRECATION")
-    fun testLegacyAlwaysOverwriteDoesNotClobberExplicitPolicy() {
-        // If the user already saved a non-default policy, the legacy bool must not win.
-        val newState = TurtleCommanderSettings.State().apply {
-            alwaysOverwriteFiles = true
-            defaultOverwritePolicy = "SKIP_ALL"
-        }
-
-        settings.loadState(newState)
-
-        assertEquals("SKIP_ALL", settings.state.defaultOverwritePolicy)
-    }
-
     fun testLoadStateOverwritesExisting() {
         val newState = TurtleCommanderSettings.State().apply {
             defaultViewMode = "THUMBNAIL"
             enableFileNameHighlighting = false
-            panelFontFamily = "Monospaced"
-            panelFontSize = 16
         }
 
         settings.loadState(newState)
 
         assertEquals("THUMBNAIL", settings.state.defaultViewMode)
         assertFalse(settings.state.enableFileNameHighlighting)
-        assertEquals("Monospaced", settings.state.panelFontFamily)
-        assertEquals(16, settings.state.panelFontSize)
     }
 
     // --- Column config ---
@@ -288,22 +253,8 @@ class SettingsIntegrationTest : BasePlatformTestCase() {
 
     // --- Panel/tab font methods ---
 
-    fun testGetPanelFontWithLegacyFields() {
+    fun testGetPanelFontUsesPanelStyle() {
         settings.loadState(TurtleCommanderSettings.State().apply {
-            panelFontFamily = "Monospaced"
-            panelFontSize = 15
-        })
-
-        val font = settings.getPanelFont(null)
-        assertNotNull("Legacy font family should produce a font", font)
-        assertEquals(15, font!!.size)
-        assertEquals(Font.PLAIN, font.style)
-    }
-
-    fun testGetPanelFontStyleOverridesLegacy() {
-        settings.loadState(TurtleCommanderSettings.State().apply {
-            panelFontFamily = "Courier"
-            panelFontSize = 15
             styles.panelStyle = ComponentStyle().apply {
                 fontFamily = "Arial"
                 fontSize = 20
@@ -316,17 +267,6 @@ class SettingsIntegrationTest : BasePlatformTestCase() {
         // Don't assert font family — "Arial" may not be installed on CI (Linux), causing fallback
         assertEquals(20, font!!.size)
         assertEquals(Font.BOLD, font.style)
-    }
-
-    fun testGetTabFontWithLegacyFields() {
-        settings.loadState(TurtleCommanderSettings.State().apply {
-            tabFontFamily = "Monospaced"
-            tabFontSize = 11
-        })
-
-        val font = settings.getTabFont(null)
-        assertNotNull("Legacy tab font family should produce a font", font)
-        assertEquals(11, font!!.size)
     }
 
     fun testGetPanelFontReturnsNullWhenUnset() {
@@ -369,16 +309,6 @@ class SettingsIntegrationTest : BasePlatformTestCase() {
         assertEquals(Font.MONOSPACED, font!!.family)
         assertEquals(19, font.size)
         assertEquals(Font.ITALIC, font.style)
-    }
-
-    fun testLegacyPanelFontFamilyWithoutSizeKeepsBaseSize() {
-        settings.loadState(TurtleCommanderSettings.State().apply {
-            panelFontFamily = Font.MONOSPACED
-        })
-
-        val font = settings.getPanelFont(Font(Font.DIALOG, Font.PLAIN, 17))
-        assertNotNull(font)
-        assertEquals(17, font!!.size)
     }
 
     // --- All component styles initialized ---

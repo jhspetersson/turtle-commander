@@ -153,8 +153,8 @@ class TurtleCommanderConfigurable @JvmOverloads constructor(
         }
 
         // Style editors for each component
-        val panelEditor = ComponentStyleEditor("File panel", settings.styles.panelStyle, effectivePanelFamily(settings), effectivePanelSize(settings))
-        val tabEditor = ComponentStyleEditor("Tab bar", settings.styles.tabStyle, effectiveTabFamily(settings), effectiveTabSize(settings))
+        val panelEditor = ComponentStyleEditor("File panel", settings.styles.panelStyle)
+        val tabEditor = ComponentStyleEditor("Tab bar", settings.styles.tabStyle)
         val pathBarEditor = ComponentStyleEditor("Path bar", settings.styles.pathBarStyle)
         val statusBarEditor = ComponentStyleEditor("Status bar", settings.styles.statusBarStyle)
         val commandBarEditor = ComponentStyleEditor("Command bar", settings.styles.commandBarStyle)
@@ -727,8 +727,8 @@ class TurtleCommanderConfigurable @JvmOverloads constructor(
             || getSelectedFileSizeFormat() != settings.fileSizeFormat
             || getEnteredDateTimeFormat() != settings.dateTimeFormat.ifBlank { DEFAULT_DATE_TIME_FORMAT }
             || getEnteredExportDateTimeFormat() != settings.exportDateTimeFormat
-            || styleEditors["panel"]?.isModified(settings.styles.panelStyle, effectivePanelFamily(settings), effectivePanelSize(settings)) == true
-            || styleEditors["tab"]?.isModified(settings.styles.tabStyle, effectiveTabFamily(settings), effectiveTabSize(settings)) == true
+            || styleEditors["panel"]?.isModified(settings.styles.panelStyle) == true
+            || styleEditors["tab"]?.isModified(settings.styles.tabStyle) == true
             || styleEditors["pathBar"]?.isModified(settings.styles.pathBarStyle) == true
             || styleEditors["statusBar"]?.isModified(settings.styles.statusBarStyle) == true
             || styleEditors["commandBar"]?.isModified(settings.styles.commandBarStyle) == true
@@ -783,12 +783,6 @@ class TurtleCommanderConfigurable @JvmOverloads constructor(
         columnsEditor?.applyTo(settings)
         colorRulesEditor?.applyTo(settings)
 
-        // Sync legacy fields from panelStyle/tabStyle
-        settings.panelFontFamily = settings.styles.panelStyle.fontFamily
-        settings.panelFontSize = settings.styles.panelStyle.fontSize
-        settings.tabFontFamily = settings.styles.tabStyle.fontFamily
-        settings.tabFontSize = settings.styles.tabStyle.fontSize
-
         service.fireSettingsChanged()
 
         favoritesEditor?.apply()
@@ -821,8 +815,8 @@ class TurtleCommanderConfigurable @JvmOverloads constructor(
         exportDateTimeFormatField?.text = settings.exportDateTimeFormat
         updateDateTimePreview()
 
-        styleEditors["panel"]?.resetFrom(settings.styles.panelStyle, effectivePanelFamily(settings), effectivePanelSize(settings))
-        styleEditors["tab"]?.resetFrom(settings.styles.tabStyle, effectiveTabFamily(settings), effectiveTabSize(settings))
+        styleEditors["panel"]?.resetFrom(settings.styles.panelStyle)
+        styleEditors["tab"]?.resetFrom(settings.styles.tabStyle)
         styleEditors["pathBar"]?.resetFrom(settings.styles.pathBarStyle)
         styleEditors["statusBar"]?.resetFrom(settings.styles.statusBarStyle)
         styleEditors["commandBar"]?.resetFrom(settings.styles.commandBarStyle)
@@ -876,22 +870,6 @@ class TurtleCommanderConfigurable @JvmOverloads constructor(
         themeDraft = null
         suppressThemeAction = false
         styleEditors.clear()
-    }
-
-    private fun effectivePanelFamily(settings: TurtleCommanderSettings.State): String =
-        settings.styles.panelStyle.fontFamily.ifEmpty { settings.panelFontFamily }
-
-    private fun effectivePanelSize(settings: TurtleCommanderSettings.State): Int {
-        val s = settings.styles.panelStyle.fontSize
-        return if (s > 0) s else settings.panelFontSize
-    }
-
-    private fun effectiveTabFamily(settings: TurtleCommanderSettings.State): String =
-        settings.styles.tabStyle.fontFamily.ifEmpty { settings.tabFontFamily }
-
-    private fun effectiveTabSize(settings: TurtleCommanderSettings.State): Int {
-        val s = settings.styles.tabStyle.fontSize
-        return if (s > 0) s else settings.tabFontSize
     }
 
     private fun getSelectedViewMode(): String {

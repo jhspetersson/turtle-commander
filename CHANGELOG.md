@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Settings saved by old versions in formats no longer used are not converted anymore
+
 ### Fixed
 
 - In the tree view, with files marked, copy, move and delete no longer also take the unmarked file under the cursor

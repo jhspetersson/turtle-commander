@@ -253,20 +253,9 @@ class TurtleCommanderSettings : PersistentStateComponent<TurtleCommanderSettings
         var saveCommandHistory: Boolean = true
         var hideDriveSelector: Boolean = false
         var hideStatusBar: Boolean = false
-        /**
-         * Legacy boolean. Superseded by [defaultOverwritePolicy]. Kept as a field so
-         * IntelliJ XmlSerializer can still read pre-migration settings; the value is
-         * folded into [defaultOverwritePolicy] in [loadState] and then cleared.
-         */
-        @Deprecated("Migrated to defaultOverwritePolicy")
-        var alwaysOverwriteFiles: Boolean = false
         /** One of [OverwritePolicy] names; "ASK" keeps the per-file prompt. */
         var defaultOverwritePolicy: String = OverwritePolicy.ASK.name
         var deleteToRecycleBin: Boolean = false
-        var panelFontFamily: String = ""
-        var panelFontSize: Int = 0
-        var tabFontFamily: String = ""
-        var tabFontSize: Int = 0
         var defaultViewMode: String = "TABLE"
         var sortWithDirectories: Boolean = false
         var naturalNameSort: Boolean = true
@@ -295,10 +284,6 @@ class TurtleCommanderSettings : PersistentStateComponent<TurtleCommanderSettings
 
         var colorRules: MutableList<SavedColorRule> = mutableListOf()
         var colorRulesInitialized: Boolean = false
-        // Seeds the built-in symlink color rules once for installs that predate them.
-        var symlinkColorRulesSeeded: Boolean = false
-        // Seeds the built-in named-pipe (FIFO) color rule once for installs that predate it.
-        var namedPipeColorRulesSeeded: Boolean = false
         // "WINNER" | "LAYERED" — stored as string so XmlSerializer stays happy
         var colorizationMode: String = ColorizationMode.WINNER.name
     }
@@ -332,39 +317,18 @@ class TurtleCommanderSettings : PersistentStateComponent<TurtleCommanderSettings
     }
 
     fun getPanelFont(defaultFont: Font?): Font? {
-        val s = myState
-        // Use new panelStyle if it has values, otherwise fall back to legacy fields
-        if (!s.styles.panelStyle.isDefault()) return s.styles.panelStyle.getFont(defaultFont)
-        if (s.panelFontFamily.isEmpty() && s.panelFontSize <= 0) return null
-        return if (s.panelFontFamily.isNotEmpty()) {
-            Font(s.panelFontFamily, Font.PLAIN, if (s.panelFontSize > 0) s.panelFontSize else defaultFont?.size ?: 13)
-        } else {
-            null
-        }
+        val style = myState.styles.panelStyle
+        return if (style.isDefault()) null else style.getFont(defaultFont)
     }
 
-    fun getPanelFontSize(): Int {
-        val s = myState
-        if (s.styles.panelStyle.fontSize > 0) return s.styles.panelStyle.fontSize
-        return s.panelFontSize
-    }
+    fun getPanelFontSize(): Int = myState.styles.panelStyle.fontSize
 
     fun getTabFont(defaultFont: Font?): Font? {
-        val s = myState
-        if (!s.styles.tabStyle.isDefault()) return s.styles.tabStyle.getFont(defaultFont)
-        if (s.tabFontFamily.isEmpty() && s.tabFontSize <= 0) return null
-        return if (s.tabFontFamily.isNotEmpty()) {
-            Font(s.tabFontFamily, Font.PLAIN, if (s.tabFontSize > 0) s.tabFontSize else defaultFont?.size ?: 12)
-        } else {
-            null
-        }
+        val style = myState.styles.tabStyle
+        return if (style.isDefault()) null else style.getFont(defaultFont)
     }
 
-    fun getTabFontSize(): Int {
-        val s = myState
-        if (s.styles.tabStyle.fontSize > 0) return s.styles.tabStyle.fontSize
-        return s.tabFontSize
-    }
+    fun getTabFontSize(): Int = myState.styles.tabStyle.fontSize
 
     private var myState = State()
 
@@ -376,22 +340,6 @@ class TurtleCommanderSettings : PersistentStateComponent<TurtleCommanderSettings
 
     override fun loadState(state: State) {
         myState = state
-        migrateOverwritePolicy(state)
-    }
-
-    /**
-     * Pre-existing settings stored the boolean [State.alwaysOverwriteFiles]. After the
-     * richer policy combo landed, the canonical field is [State.defaultOverwritePolicy].
-     * Translate the legacy bool exactly once on load: only when the legacy bool is set
-     * AND the new field is still at its default — otherwise we'd clobber a deliberately
-     * chosen policy with a stale `true` left from before migration.
-     */
-    @Suppress("DEPRECATION")
-    private fun migrateOverwritePolicy(state: State) {
-        if (state.alwaysOverwriteFiles && state.defaultOverwritePolicy == OverwritePolicy.ASK.name) {
-            state.defaultOverwritePolicy = OverwritePolicy.OVERWRITE_ALL.name
-        }
-        state.alwaysOverwriteFiles = false
     }
 
     /** Parse [State.defaultOverwritePolicy] as the enum, falling back to ASK on garbage. */

@@ -26,7 +26,6 @@ import java.nio.file.Path
  * - TabState is a self-sufficient object with view mode, columns, sort
  * - Multiple tabs with the same path can have different states
  * - State is cleaned up when tabs are closed
- * - Backward compatibility migration from old format
  */
 class TabStateIntegrationTest : BasePlatformTestCase() {
 
@@ -425,78 +424,6 @@ class TabStateIntegrationTest : BasePlatformTestCase() {
 
         val panel2 = createPanelWithState(savedState)
         assertEquals("Selected tab should survive round-trip", 1, panel2.getActiveTabIndex())
-    }
-
-    // --- Backward compatibility ---
-
-    fun testMigrateOldFormatTabPaths() {
-        val panelState = PanelState().apply {
-            tabPaths.addAll(listOf("/path/a", "/path/b"))
-            tabViewModes.addAll(listOf("TABLE", "LIST"))
-        }
-
-        panelState.migrateIfNeeded()
-
-        assertEquals(2, panelState.tabs.size)
-        assertEquals("/path/a", panelState.tabs[0].path)
-        assertEquals("TABLE", panelState.tabs[0].viewMode)
-        assertEquals("/path/b", panelState.tabs[1].path)
-        assertEquals("LIST", panelState.tabs[1].viewMode)
-        assertTrue("Old tabPaths should be cleared", panelState.tabPaths.isEmpty())
-        assertTrue("Old tabViewModes should be cleared", panelState.tabViewModes.isEmpty())
-    }
-
-    fun testMigrateOldFormatMissingViewModes() {
-        val panelState = PanelState().apply {
-            tabPaths.addAll(listOf("/path/a", "/path/b"))
-            // No view modes saved — should default to TABLE
-        }
-
-        panelState.migrateIfNeeded()
-
-        assertEquals(2, panelState.tabs.size)
-        assertEquals("TABLE", panelState.tabs[0].viewMode)
-        assertEquals("TABLE", panelState.tabs[1].viewMode)
-    }
-
-    fun testMigrateDoesNothingWhenTabsExist() {
-        val panelState = PanelState().apply {
-            tabs.add(TabState(path = "/existing", viewMode = "LIST"))
-            tabPaths.add("/old")
-        }
-
-        panelState.migrateIfNeeded()
-
-        assertEquals("Should not migrate when tabs already exist", 1, panelState.tabs.size)
-        assertEquals("/existing", panelState.tabs[0].path)
-    }
-
-    fun testMigrateColumnStateFromPathColumns() {
-        val state = FileManagerState().apply {
-            leftPanel.tabPaths.add(tempDir.toString())
-            leftPanel.tabViewModes.add("TABLE")
-            pathColumns.add(PathColumnEntry().apply {
-                path = tempDir.toString()
-                columnWidths = "300,50,80"
-                columnOrder = "2,0,1"
-            })
-        }
-
-        // Simulate loadState migration
-        state.leftPanel.migrateIfNeeded()
-        // Manually call the migration logic
-        for (tab in state.leftPanel.tabs) {
-            if (tab.columnWidths.isEmpty() && tab.columnOrder.isEmpty()) {
-                val entry = state.pathColumns.find { it.path == tab.path }
-                if (entry != null) {
-                    tab.columnWidths = entry.columnWidths
-                    tab.columnOrder = entry.columnOrder
-                }
-            }
-        }
-
-        assertEquals("300,50,80", state.leftPanel.tabs[0].columnWidths)
-        assertEquals("2,0,1", state.leftPanel.tabs[0].columnOrder)
     }
 
     // --- TabState default values ---

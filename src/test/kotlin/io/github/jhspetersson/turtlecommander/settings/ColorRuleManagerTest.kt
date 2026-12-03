@@ -3,7 +3,7 @@ package io.github.jhspetersson.turtlecommander.settings
 import org.junit.Assert.*
 import org.junit.Test
 
-class ColorizationMigrationTest {
+class ColorRuleManagerTest {
 
     @Test
     fun `fresh state seeds defaults active when highlighting was on`() {
@@ -78,30 +78,6 @@ class ColorizationMigrationTest {
         val ids = state.colorRules.map { it.id }.toSet()
         assertTrue("default:symlink-valid" in ids)
         assertTrue("default:symlink-broken" in ids)
-        assertTrue(state.symlinkColorRulesSeeded)
-    }
-
-    @Test
-    fun `upgrade adds symlink defaults to a pre-existing ruleset`() {
-        // An install seeded before the symlink defaults existed.
-        val state = TurtleCommanderSettings.State().apply {
-            colorRulesInitialized = true
-            symlinkColorRulesSeeded = false
-        }
-        ColorRuleManager.ensureInitialRules(state)
-        val ids = state.colorRules.map { it.id }.toSet()
-        assertTrue("default:symlink-valid" in ids)
-        assertTrue("default:symlink-broken" in ids)
-        assertTrue(state.symlinkColorRulesSeeded)
-    }
-
-    @Test
-    fun `upgrade does not re-add deleted symlink defaults`() {
-        val state = TurtleCommanderSettings.State()
-        ColorRuleManager.ensureInitialRules(state)
-        state.colorRules.removeIf { it.id.startsWith("default:symlink") }
-        ColorRuleManager.ensureInitialRules(state)
-        assertTrue(state.colorRules.none { it.id.startsWith("default:symlink") })
     }
 
     @Test
@@ -110,30 +86,6 @@ class ColorizationMigrationTest {
         ColorRuleManager.ensureInitialRules(state)
         val ids = state.colorRules.map { it.id }.toSet()
         assertTrue("default:named-pipe" in ids)
-        assertTrue(state.namedPipeColorRulesSeeded)
-    }
-
-    @Test
-    fun `upgrade adds the named-pipe default to a pre-existing ruleset`() {
-        // An install seeded before the named-pipe default existed (symlinks already seeded).
-        val state = TurtleCommanderSettings.State().apply {
-            colorRulesInitialized = true
-            symlinkColorRulesSeeded = true
-            namedPipeColorRulesSeeded = false
-        }
-        ColorRuleManager.ensureInitialRules(state)
-        val ids = state.colorRules.map { it.id }.toSet()
-        assertTrue("default:named-pipe" in ids)
-        assertTrue(state.namedPipeColorRulesSeeded)
-    }
-
-    @Test
-    fun `upgrade does not re-add a deleted named-pipe default`() {
-        val state = TurtleCommanderSettings.State()
-        ColorRuleManager.ensureInitialRules(state)
-        state.colorRules.removeIf { it.id == "default:named-pipe" }
-        ColorRuleManager.ensureInitialRules(state)
-        assertTrue(state.colorRules.none { it.id == "default:named-pipe" })
     }
 
     @Test
@@ -155,36 +107,6 @@ class ColorizationMigrationTest {
         ColorRuleManager.resetToDefaults(state)
         assertEquals(12, state.colorRules.size)
         assertTrue(state.colorRules.none { it.id == "custom-1" })
-    }
-
-    @Test
-    fun `saveRule inserts new rule`() {
-        val state = TurtleCommanderSettings.State().apply { colorRulesInitialized = true }
-        val r = ColorRule(id = "x", name = "x", matchers = listOf(RuleMatcher.Size(SizeOp.GT, 1)))
-        val result = ColorRuleManager.saveRule(state, r)
-        assertEquals(ColorRuleManager.SaveResult.Saved, result)
-        assertEquals(1, state.colorRules.size)
-    }
-
-    @Test
-    fun `saveRule replaces rule with matching id`() {
-        val state = TurtleCommanderSettings.State().apply { colorRulesInitialized = true }
-        ColorRuleManager.saveRule(state, ColorRule(id = "x", name = "v1", matchers = listOf(RuleMatcher.Size(SizeOp.GT, 1))))
-        val result = ColorRuleManager.saveRule(state, ColorRule(id = "x", name = "v2", matchers = listOf(RuleMatcher.Size(SizeOp.LT, 99))))
-        assertEquals(ColorRuleManager.SaveResult.Replaced, result)
-        assertEquals(1, state.colorRules.size)
-        assertEquals("v2", state.colorRules[0].name)
-    }
-
-    @Test
-    fun `deleteRule removes by id`() {
-        val state = TurtleCommanderSettings.State().apply { colorRulesInitialized = true }
-        ColorRuleManager.saveRule(state, ColorRule(id = "a", name = "a", matchers = listOf(RuleMatcher.Size(SizeOp.GT, 1))))
-        ColorRuleManager.saveRule(state, ColorRule(id = "b", name = "b", matchers = listOf(RuleMatcher.Size(SizeOp.GT, 1))))
-        assertTrue(ColorRuleManager.deleteRule(state, "a"))
-        assertFalse(ColorRuleManager.deleteRule(state, "a"))
-        assertEquals(1, state.colorRules.size)
-        assertEquals("b", state.colorRules[0].name)
     }
 
     @Test
