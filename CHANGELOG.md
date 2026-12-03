@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.7.131] - 2026-12-03
+
 ### Removed
 
 - Settings saved by old versions in formats no longer used are not converted anymore
