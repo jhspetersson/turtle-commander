@@ -327,9 +327,6 @@ class ArchiveIntegrationTest : BasePlatformTestCase() {
         java.util.zip.ZipOutputStream(Files.newOutputStream(archivePath)).use { /* empty */ }
         val extractDir = Files.createDirectory(tempDir.resolve("extract"))
 
-        val entryCount = archiveService.countArchiveEntries(archivePath)
-        assertEquals("Empty archive should have 0 entries", 0, entryCount)
-
         // Extract should not crash even with 0 entries
         archiveService.extractArchiveWithProgress(
             archivePath = archivePath,

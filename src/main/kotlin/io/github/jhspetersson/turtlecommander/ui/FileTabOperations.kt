@@ -952,10 +952,8 @@ internal fun FileTab.extractArchives(archivePaths: List<Path>, destination: Path
                             if (indicator.isCanceled) break
 
                             indicator.isIndeterminate = true
-                            indicator.text = "Counting entries in ${archivePath.fileName}..."
-
-                            val totalEntries = archiveService.countArchiveEntries(archivePath, openProgress)
-                            indicator.isIndeterminate = false
+                            indicator.text = "Opening ${archivePath.fileName}..."
+                            var totalEntries = 0
 
                             archiveService.extractArchiveWithProgress(
                                 archivePath = archivePath,
@@ -974,6 +972,10 @@ internal fun FileTab.extractArchives(archivePaths: List<Path>, destination: Path
                                 },
                                 isCancelled = { indicator.isCanceled },
                                 openProgress = openProgress,
+                                onTotal = { total ->
+                                    totalEntries = total
+                                    indicator.isIndeterminate = false
+                                },
                             )
                         }
                     } finally {

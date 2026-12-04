@@ -6,7 +6,6 @@ import io.github.jhspetersson.turtlecommander.operation.TarOutputStream
 import io.github.jhspetersson.turtlecommander.util.deleteIfExistsClearingReadOnly
 import io.github.jhspetersson.turtlecommander.util.descendUnlessCycle
 import io.github.jhspetersson.turtlecommander.util.refusePipeOrDevice
-import io.github.jhspetersson.turtlecommander.vfs.CompressedStreams
 import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
 import io.github.jhspetersson.turtlecommander.vfs.VfsOpenCancelledException
 import io.github.jhspetersson.turtlecommander.vfs.VfsOpenProgress
@@ -14,14 +13,8 @@ import io.github.jhspetersson.turtlecommander.vfs.VirtualFileSystemRegistry
 import io.github.jhspetersson.turtlecommander.vfs.replaceAtomically
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.apache.commons.compress.archivers.ar.ArArchiveInputStream
-import org.apache.commons.compress.archivers.sevenz.SevenZFile
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.archivers.zip.ZipFile
-import org.apache.commons.compress.compressors.zstandard.ZstdCompressorInputStream
 import java.io.BufferedOutputStream
 import java.io.IOException
-import java.io.InputStream
 import java.nio.file.*
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.zip.GZIPOutputStream
@@ -297,125 +290,6 @@ class ArchiveService {
         }
     }
 
-    suspend fun countArchiveEntries(archivePath: Path, openProgress: VfsOpenProgress? = null): Int = withContext(Dispatchers.IO) {
-        // Prefer a header-only scan: the previous VFS-based count extracted the archive
-        // to a temp directory, which doubled the work of a subsequent
-        // extractArchiveWithProgress call. For known formats we can enumerate entries
-        // without decompressing file bodies.
-        try {
-            val fast = countArchiveEntriesFast(archivePath)
-            if (fast >= 0) return@withContext fast
-        } catch (e: Exception) {
-            thisLogger().debug("Header-only count failed for $archivePath, falling back to VFS walk", e)
-        }
-        countArchiveEntriesViaVfs(archivePath, openProgress)
-    }
-
-    /** Returns entry count via header-only scan, or -1 if the format isn't recognized. */
-    internal fun countArchiveEntriesFast(archivePath: Path): Int {
-        // A `.tar`/`.ar`/`.zip` etc. that lives as a stub inside a lazy parent VFS (.iso)
-        // must be streamed to disk before the header-only readers can inspect it.
-        OpenVfsRegistry.materializeIfNeeded(archivePath)
-        val name = archivePath.fileName?.toString()?.lowercase() ?: return -1
-        return when {
-            name.endsWith(".zip") || name.endsWith(".jar") || name.endsWith(".war") ||
-                name.endsWith(".ear") || name.endsWith(".apk") ||
-                name.endsWith(".aar") || name.endsWith(".aab") || name.endsWith(".apkg") ||
-                name.endsWith(".xapk") || name.endsWith(".apks") || name.endsWith(".apkm") ||
-                name.endsWith(".vsix") || name.endsWith(".ipa") ||
-                name.endsWith(".appx") || name.endsWith(".appxbundle") ||
-                name.endsWith(".msix") || name.endsWith(".msixbundle") ||
-                name.endsWith(".xps") || name.endsWith(".oxps") ||
-                name.endsWith(".kmz") || name.endsWith(".usdz") ||
-                name.endsWith(".oxt") ||
-                name.endsWith(".pk3") || name.endsWith(".pk4") ||
-                name.endsWith(".jmod") -> countZipEntries(archivePath)
-            name.endsWith(".7z") || name.endsWith(".cb7") -> countSevenZEntries(archivePath)
-            name.endsWith(".tar.gz") || name.endsWith(".tgz") ->
-                countTarCompressed(archivePath) { CompressedStreams.gzipInput(it) }
-            name.endsWith(".tar.bz2") || name.endsWith(".tbz2") || name.endsWith(".tbz") ->
-                countTarCompressed(archivePath) { CompressedStreams.bzip2Input(it) }
-            name.endsWith(".tar.xz") || name.endsWith(".txz") ->
-                countTarCompressed(archivePath) { CompressedStreams.xzInput(it) }
-            name.endsWith(".tar.zst") || name.endsWith(".tzst") ->
-                countTarCompressed(archivePath) { ZstdCompressorInputStream(it) }
-            name.endsWith(".tar") || name.endsWith(".cbt") ->
-                countTarEntries(Files.newInputStream(archivePath))
-            name.endsWith(".ar") || name.endsWith(".deb") || name.endsWith(".a") ->
-                countArEntries(archivePath)
-            // Standalone single-file compressors wrap exactly one inner file.
-            name.endsWith(".gz") || name.endsWith(".bz2") || name.endsWith(".xz") ||
-                name.endsWith(".zst") -> 1
-            else -> -1
-        }
-    }
-
-    private fun countZipEntries(archivePath: Path): Int =
-        ZipFile.builder().setPath(archivePath).get().use { zf ->
-            var c = 0
-            val it = zf.entries
-            while (it.hasMoreElements()) { it.nextElement(); c++ }
-            c
-        }
-
-    private fun countSevenZEntries(archivePath: Path): Int =
-        SevenZFile.builder().setPath(archivePath).get().use { szf ->
-            var c = 0
-            while (szf.nextEntry != null) c++
-            c
-        }
-
-    /**
-     * Opens [archivePath], wraps the stream with [wrap] (the compressor constructor),
-     * and counts tar entries. Closes the raw file stream if the compressor constructor
-     * throws — otherwise the stream would leak on corrupt archives.
-     */
-    internal fun countTarCompressed(archivePath: Path, wrap: (InputStream) -> InputStream): Int =
-        countTarCompressed(Files.newInputStream(archivePath), wrap)
-
-    internal fun countTarCompressed(raw: InputStream, wrap: (InputStream) -> InputStream): Int =
-        countTarEntries(CompressedStreams.wrapInput(raw, wrap))
-
-    private fun countTarEntries(raw: InputStream): Int =
-        raw.use { input ->
-            TarArchiveInputStream(input).use { tar ->
-                var c = 0
-                while (tar.nextEntry != null) c++
-                c
-            }
-        }
-
-    private fun countArEntries(archivePath: Path): Int =
-        Files.newInputStream(archivePath).use { input ->
-            ArArchiveInputStream(input).use { ar ->
-                var c = 0
-                while (ar.nextEntry != null) c++
-                c
-            }
-        }
-
-    private fun countArchiveEntriesViaVfs(archivePath: Path, openProgress: VfsOpenProgress? = null): Int {
-        var count = 0
-        try {
-            VirtualFileSystemRegistry.create(archivePath, openProgress).use { vfs ->
-                val root = vfs.root
-                Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
-                    override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                        count++
-                        return FileVisitResult.CONTINUE
-                    }
-
-                    override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                        if (dir != root) count++
-                        return FileVisitResult.CONTINUE
-                    }
-                })
-            }
-        } catch (_: Exception) {
-        }
-        return count
-    }
-
     suspend fun extractArchiveWithProgress(
         archivePath: Path,
         destination: Path,
@@ -425,6 +299,7 @@ class ArchiveService {
         onError: suspend (path: Path, error: Exception) -> Unit,
         isCancelled: () -> Boolean,
         openProgress: VfsOpenProgress? = null,
+        onTotal: suspend (totalCount: Int) -> Unit = {},
     ): Unit = withContext(Dispatchers.IO) {
         var extractedCount = 0
         var policy = initialPolicy
@@ -446,6 +321,7 @@ class ArchiveService {
                         return FileVisitResult.CONTINUE
                     }
                 })
+                onTotal(entries.size)
                 vfs.materializeAll(entries.filter { !it.isDirectory }.map { it.sourcePath })
                 val linksLast = entries.sortedBy { Files.isSymbolicLink(it.sourcePath) }
                 loop@ for ((sourcePath, relativePath, isDirectory) in linksLast) {
