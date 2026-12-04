@@ -68,9 +68,10 @@ class ZipFileSystemProvider : VirtualFileSystemProvider {
     override fun create(archivePath: Path): VirtualFileSystem = create(archivePath, null)
 
     override fun create(archivePath: Path, openProgress: VfsOpenProgress?): VirtualFileSystem {
-        if (zipHasUnixSymlinks(archivePath)) return ZipExtractVirtualFileSystem(archivePath, openProgress)
+        val scan = ZipScan.of(archivePath)
+        if (scan?.hasUnixSymlinks == true) return ZipExtractVirtualFileSystem(archivePath, openProgress)
         return try {
-            ZipVirtualFileSystem(archivePath)
+            ZipVirtualFileSystem(archivePath, scan?.metadata)
         } catch (_: Exception) {
             // Java ZipFileSystem rejects some valid ZIPs (invalid CEN header, etc.)
             // Fall back to Commons Compress extraction
@@ -79,11 +80,31 @@ class ZipFileSystemProvider : VirtualFileSystemProvider {
     }
 }
 
-internal fun zipHasUnixSymlinks(archivePath: Path): Boolean = runCatching {
-    ZipFile.builder().setPath(archivePath).get().use { zip -> zip.entries.asSequence().any { it.isUnixSymlink } }
-}.getOrDefault(false)
+internal class ZipScan(val hasUnixSymlinks: Boolean, val metadata: Map<String, ArchiveEntryMetadata>) {
+    companion object {
+        fun of(archivePath: Path): ZipScan? = runCatching {
+            ZipFile.builder().setPath(archivePath).get().use { zip ->
+                var hasUnixSymlinks = false
+                val metadata = HashMap<String, ArchiveEntryMetadata>()
+                val entries = zip.entries
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isUnixSymlink) hasUnixSymlinks = true
+                    val mode = entry.unixMode
+                    if (mode == 0) continue
+                    val name = entry.name.trimEnd('/')
+                    if (name.isNotEmpty()) metadata[name] = ArchiveEntryMetadata(permissions = formatPosixMode(mode))
+                }
+                ZipScan(hasUnixSymlinks, metadata)
+            }
+        }.getOrNull()
+    }
+}
 
-class ZipVirtualFileSystem(override val archivePath: Path) : VirtualFileSystem {
+class ZipVirtualFileSystem(
+    override val archivePath: Path,
+    initialMetadata: Map<String, ArchiveEntryMetadata>? = null,
+) : VirtualFileSystem {
     private var fileSystem: FileSystem = openZipFs()
 
     /**
@@ -94,7 +115,7 @@ class ZipVirtualFileSystem(override val archivePath: Path) : VirtualFileSystem {
      * archive is rewritten ([flush]) or an entry is renamed. ZIP stores no owner/group names,
      * so only [ArchiveEntryMetadata.permissions] is populated.
      */
-    private var metadataCache: Map<String, ArchiveEntryMetadata>? = null
+    private var metadataCache: Map<String, ArchiveEntryMetadata>? = initialMetadata
 
     override val root: Path get() = fileSystem.getPath("/")
 
@@ -144,24 +165,8 @@ class ZipVirtualFileSystem(override val archivePath: Path) : VirtualFileSystem {
     private fun metadata(): Map<String, ArchiveEntryMetadata> =
         metadataCache ?: buildMetadata().also { metadataCache = it }
 
-    private fun buildMetadata(): Map<String, ArchiveEntryMetadata> {
-        val map = HashMap<String, ArchiveEntryMetadata>()
-        try {
-            ZipFile.builder().setPath(archivePath).get().use { zip ->
-                val entries = zip.entries
-                while (entries.hasMoreElements()) {
-                    val entry = entries.nextElement()
-                    val mode = entry.unixMode
-                    if (mode == 0) continue // No external Unix attributes (e.g. ZIP written on Windows).
-                    val name = entry.name.trimEnd('/')
-                    if (name.isNotEmpty()) map[name] = ArchiveEntryMetadata(permissions = formatPosixMode(mode))
-                }
-            }
-        } catch (e: Exception) {
-            thisLogger().debug("Failed to read zip permissions for $archivePath: ${e.message}")
-        }
-        return map
-    }
+    private fun buildMetadata(): Map<String, ArchiveEntryMetadata> =
+        ZipScan.of(archivePath)?.metadata ?: emptyMap()
 
     override suspend fun renameFile(source: Path, newName: String): Path = withContext(Dispatchers.IO) {
         val oldParent = source.parent ?: fileSystem.getPath("/")

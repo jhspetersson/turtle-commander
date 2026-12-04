@@ -163,6 +163,40 @@ class ZipVirtualFileSystemTest {
         }
     }
 
+    private fun writeScriptZip(zip: java.nio.file.Path, mode: Int) {
+        ZipArchiveOutputStream(Files.newOutputStream(zip)).use { out ->
+            val entry = ZipArchiveEntry("script.sh")
+            entry.unixMode = mode
+            entry.size = 1
+            out.putArchiveEntry(entry)
+            out.write(byteArrayOf(1))
+            out.closeArchiveEntry()
+        }
+    }
+
+    @Test
+    fun `a zip opened through the provider shows permissions and rereads them after a flush`() = runBlocking {
+        val zip = Files.createTempFile("test-perm-provider-", ".zip")
+        try {
+            writeScriptZip(zip, 0b111_101_101)
+            val fs = ZipFileSystemProvider().create(zip)
+            try {
+                assertTrue(fs is ZipVirtualFileSystem)
+                assertEquals("rwxr-xr-x", fs.listFiles(fs.root).first { it.name == "script.sh" }.permissions)
+
+                fs.close()
+                writeScriptZip(zip, 0b110_100_100)
+                fs.flush()
+
+                assertEquals("rw-r--r--", fs.listFiles(fs.root).first { it.name == "script.sh" }.permissions)
+            } finally {
+                fs.close()
+            }
+        } finally {
+            Files.deleteIfExists(zip)
+        }
+    }
+
     @Test
     fun `flush reopens filesystem`() = runBlocking {
         val entriesBefore = vfs.listFiles(vfs.root)

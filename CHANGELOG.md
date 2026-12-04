@@ -10,6 +10,7 @@
 - The settings page no longer stays "modified" when a saved font size is outside 8 to 48
 - Extract no longer reads the archive a second time to count its entries
 - Typing in the quick filter and changing folders fill only the view that is shown
+- Opening a zip reads its entry list one time less
 
 ## [0.7.131] - 2026-12-03
 
