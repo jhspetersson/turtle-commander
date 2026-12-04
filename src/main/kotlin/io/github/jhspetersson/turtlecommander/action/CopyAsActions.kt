@@ -8,6 +8,7 @@ import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileTab
 import io.github.jhspetersson.turtlecommander.ui.getDisplayPath
 import io.github.jhspetersson.turtlecommander.ui.getSelectedEntries
+import io.github.jhspetersson.turtlecommander.ui.tabTitle
 import io.github.jhspetersson.turtlecommander.util.DateTimeFormatters
 import java.nio.file.attribute.FileTime
 import java.time.Instant
@@ -344,8 +345,7 @@ class TabCopyAsNameAction : TabContextAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val (panel, tabIndex) = resolveTabContext(e)
         val tab = panel?.getTabAt(tabIndex) ?: return
-        val name = tab.currentPath.fileName?.toString() ?: tab.currentPath.toString()
-        CopyPasteManager.copyTextToClipboard(name)
+        CopyPasteManager.copyTextToClipboard(tab.tabTitle())
     }
 }
 

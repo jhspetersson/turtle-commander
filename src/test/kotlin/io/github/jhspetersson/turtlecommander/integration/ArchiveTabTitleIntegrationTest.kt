@@ -1,15 +1,23 @@
 package io.github.jhspetersson.turtlecommander.integration
 
+import com.intellij.openapi.actionSystem.ActionPlaces
+import com.intellij.openapi.actionSystem.ActionUiKind
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.DataContext
 import com.intellij.openapi.components.service
+import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.action.TabContextMenuState
+import io.github.jhspetersson.turtlecommander.action.TabCopyAsNameAction
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import java.awt.datatransfer.DataFlavor
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipEntry
@@ -118,5 +126,38 @@ class ArchiveTabTitleIntegrationTest : BasePlatformTestCase() {
 
         assertSame(tab, rightPanel.getActiveTab())
         assertEquals("lib.jar", rightPanel.tabTitleAt(rightPanel.getActiveTabIndex()))
+    }
+
+    private fun copyTabName(): String {
+        val action = TabCopyAsNameAction()
+        TabContextMenuState.clickedPanel = leftPanel
+        TabContextMenuState.clickedTabIndex = leftPanel.getActiveTabIndex()
+        try {
+            val event = AnActionEvent.createEvent(
+                DataContext.EMPTY_CONTEXT, action.templatePresentation.clone(), ActionPlaces.POPUP, ActionUiKind.NONE, null,
+            )
+            action.actionPerformed(event)
+        } finally {
+            TabContextMenuState.clear()
+        }
+        return CopyPasteManager.getInstance().getContents<String>(DataFlavor.stringFlavor) ?: ""
+    }
+
+    fun testCopyAsNameAtTheZipRootCopiesTheArchiveName() {
+        openArchiveDirectory(jarPath, "", "README.txt")
+
+        assertEquals("lib.jar", copyTabName())
+    }
+
+    fun testCopyAsNameAtTheTarRootCopiesTheArchiveName() {
+        openArchiveDirectory(tarPath, "", "com")
+
+        assertEquals("lib.tar", copyTabName())
+    }
+
+    fun testCopyAsNameInsideAnArchiveCopiesTheDirectoryName() {
+        openArchiveDirectory(jarPath, "com/example", "Foo.class")
+
+        assertEquals("example", copyTabName())
     }
 }

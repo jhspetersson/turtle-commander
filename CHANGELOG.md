@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Tab menu Copy as > Name inside an archive copies the archive or folder name
+
 ## [0.7.131] - 2026-12-03
 
 ### Removed
