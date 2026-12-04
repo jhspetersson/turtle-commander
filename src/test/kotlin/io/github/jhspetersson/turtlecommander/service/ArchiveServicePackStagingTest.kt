@@ -236,4 +236,67 @@ class ArchiveServicePackStagingTest {
         assertEquals(emptyList<String>(), zipfsSpoolFiles())
         assertEquals(emptyList<String>(), leftovers())
     }
+
+    @Test
+    fun `zip overwrite keeps the original when one file is packed and another fails`() {
+        val archive = existingZip()
+        val original = Files.readAllBytes(archive)
+        val errors = mutableListOf<Path>()
+
+        val packed = runBlocking {
+            ArchiveService().packZip(
+                archive, listOf(source("good.txt", "good"), dir.resolve("missing.txt")), appendToExisting = false,
+                onProgress = { _, _ -> },
+                onError = { path, _ -> errors.add(path) },
+                isCancelled = { false },
+            )
+        }
+
+        assertEquals(0, packed)
+        assertArrayEquals(original, Files.readAllBytes(archive))
+        assertEquals(listOf(dir.resolve("missing.txt"), archive), errors)
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
+    @Test
+    fun `tar gz overwrite keeps the original when one file is packed and another fails`() {
+        val archive = existingTarGz()
+        val original = Files.readAllBytes(archive)
+        val errors = mutableListOf<Path>()
+
+        val packed = runBlocking {
+            ArchiveService().packTarGz(
+                archive, listOf(source("good.txt", "good"), dir.resolve("missing.txt")),
+                onProgress = { _, _ -> },
+                onError = { path, _ -> errors.add(path) },
+                isCancelled = { false },
+            )
+        }
+
+        assertEquals(0, packed)
+        assertArrayEquals(original, Files.readAllBytes(archive))
+        assertEquals(listOf(dir.resolve("missing.txt"), archive), errors)
+    }
+
+    @Test
+    fun `a new zip is still written when one file is packed and another fails`() {
+        val archive = dir.resolve("fresh.zip")
+
+        val packed = packZip(archive, listOf(source("good.txt", "good"), dir.resolve("missing.txt")), append = false)
+
+        assertEquals(1, packed)
+        java.util.zip.ZipFile(archive.toFile()).use { zip -> assertEquals(listOf("good.txt"), zip.entries().asSequence().map { it.name }.toList()) }
+    }
+
+    @Test
+    fun `zip append still adds what could be packed when another file fails`() {
+        val archive = existingZip()
+
+        val packed = packZip(archive, listOf(source("good.txt", "good"), dir.resolve("missing.txt")), append = true)
+
+        assertEquals(1, packed)
+        java.util.zip.ZipFile(archive.toFile()).use { zip ->
+            assertEquals(listOf("good.txt", "old.txt"), zip.entries().asSequence().map { it.name }.toList().sorted())
+        }
+    }
 }

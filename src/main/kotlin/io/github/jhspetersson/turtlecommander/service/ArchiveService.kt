@@ -55,7 +55,7 @@ class ArchiveService {
         isCancelled: () -> Boolean,
     ): Int = withContext(Dispatchers.IO) {
         OpenVfsRegistry.materializeTreesIfNeeded(sourcePaths)
-        packStaged(archivePath, isCancelled) { staged ->
+        packStaged(archivePath, isCancelled, onError, keepsOldEntries = appendToExisting) { staged ->
             if (appendToExisting && Files.exists(archivePath)) {
                 Files.copy(archivePath, staged)
             }
@@ -159,7 +159,7 @@ class ArchiveService {
         isCancelled: () -> Boolean,
     ): Int = withContext(Dispatchers.IO) {
         OpenVfsRegistry.materializeTreesIfNeeded(sourcePaths)
-        packStaged(archivePath, isCancelled) { staged ->
+        packStaged(archivePath, isCancelled, onError, keepsOldEntries = false) { staged ->
             var successCount = 0
             var directoryCount = 0
             var failureCount = 0
@@ -274,16 +274,27 @@ class ArchiveService {
         val worthKeeping: Boolean get() = files > 0 || (directories > 0 && failures == 0)
     }
 
-    private fun packStaged(archivePath: Path, isCancelled: () -> Boolean, write: (Path) -> PackTally): Int {
+    private fun hasContent(path: Path): Boolean = runCatching { Files.size(path) > 0 }.getOrDefault(false)
+
+    private fun packStaged(
+        archivePath: Path,
+        isCancelled: () -> Boolean,
+        onError: (path: Path, error: Exception) -> Unit,
+        keepsOldEntries: Boolean,
+        write: (Path) -> PackTally,
+    ): Int {
         val dir = archivePath.toAbsolutePath().normalize().parent
             ?: throw IOException("Cannot pack into an archive with no parent directory: $archivePath")
         val staged = Files.createTempFile(dir, "tc-pack-", ".tmp")
         try {
             Files.delete(staged)
             val tally = write(staged)
-            if (tally.worthKeeping && !isCancelled()) {
-                replaceAtomically(staged, archivePath)
+            if (!tally.worthKeeping || isCancelled()) return tally.files
+            if (tally.failures > 0 && !keepsOldEntries && hasContent(archivePath)) {
+                onError(archivePath, IOException("the existing archive was left unchanged because not every file could be packed"))
+                return 0
             }
+            replaceAtomically(staged, archivePath)
             return tally.files
         } finally {
             runCatching { Files.deleteIfExists(staged) }
