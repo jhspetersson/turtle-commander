@@ -339,13 +339,13 @@ class TarVirtualFileSystem(
             pendingEntries.remove(path)
             return
         }
-        val tmp = Files.createTempFile(path.parent, MATERIALIZING_TEMP_PREFIX, ".tmp")
+        val tmp = MaterializingTemps.create(path.parent)
         try {
             Files.copy(tar, tmp, StandardCopyOption.REPLACE_EXISTING)
             Files.setLastModifiedTime(tmp, pending.stubMtime)
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } finally {
-            Files.deleteIfExists(tmp)
+            MaterializingTemps.discard(tmp)
         }
         Files.setLastModifiedTime(path, pending.stubMtime)
         pendingEntries.remove(path)

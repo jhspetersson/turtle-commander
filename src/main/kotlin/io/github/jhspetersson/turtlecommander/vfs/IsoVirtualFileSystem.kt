@@ -161,7 +161,7 @@ class IsoVirtualFileSystem(
             // Write into a sibling temp file then atomic-move, so a partial write never
             // leaves a half-streamed file at the canonical path. ATOMIC_MOVE within the
             // same temp dir is supported on every platform we run on.
-            val tmp = Files.createTempFile(normalized.parent, MATERIALIZING_TEMP_PREFIX, ".tmp")
+            val tmp = MaterializingTemps.create(normalized.parent)
             try {
                 activeReader.rawIso.use { raf ->
                     activeReader.getFileStream(raf, entry).use { input ->
@@ -170,7 +170,7 @@ class IsoVirtualFileSystem(
                 }
                 Files.move(tmp, normalized, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             } finally {
-                Files.deleteIfExists(tmp)
+                MaterializingTemps.discard(tmp)
             }
             val dateOpt = entry.dateAsDate
             if (dateOpt != null && dateOpt.isPresent) {

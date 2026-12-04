@@ -375,7 +375,7 @@ class ZipExtractVirtualFileSystem(
         try {
             // Write into a sibling temp file then atomic-move, so a partial write never
             // leaves a half-streamed file at the canonical path.
-            val tmp = Files.createTempFile(normalized.parent, MATERIALIZING_TEMP_PREFIX, ".tmp")
+            val tmp = MaterializingTemps.create(normalized.parent)
             try {
                 zip.getInputStream(pending.entry).use { input ->
                     Files.copy(input, tmp, StandardCopyOption.REPLACE_EXISTING)
@@ -383,7 +383,7 @@ class ZipExtractVirtualFileSystem(
                 Files.setLastModifiedTime(tmp, pending.stubMtime)
                 Files.move(tmp, normalized, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             } finally {
-                Files.deleteIfExists(tmp)
+                MaterializingTemps.discard(tmp)
             }
             // Exactly the stub's mtime, so materialisation is invisible to the base
             // class's dirty-tracking fingerprint.

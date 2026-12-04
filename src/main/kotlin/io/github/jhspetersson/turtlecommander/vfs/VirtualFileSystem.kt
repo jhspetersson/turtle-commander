@@ -317,6 +317,23 @@ private val LOG = Logger.getInstance("VirtualFileSystem")
  */
 internal const val MATERIALIZING_TEMP_PREFIX = ".tc-materializing-"
 
+internal object MaterializingTemps {
+    private val active: MutableSet<Path> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    fun create(directory: Path): Path =
+        Files.createTempFile(directory, MATERIALIZING_TEMP_PREFIX, ".tmp").also { active.add(it) }
+
+    fun discard(temp: Path) {
+        try {
+            Files.deleteIfExists(temp)
+        } finally {
+            active.remove(temp)
+        }
+    }
+
+    operator fun contains(path: Path): Boolean = path in active
+}
+
 internal inline fun forEachArchiveEntry(
     tempDir: Path,
     crossinline visitor: (path: Path, relativeName: String) -> Unit,
@@ -337,7 +354,7 @@ internal inline fun forEachArchiveEntry(
                 file: Path,
                 attrs: BasicFileAttributes,
             ): FileVisitResult {
-                if (!file.fileName.toString().startsWith(MATERIALIZING_TEMP_PREFIX)) collected.add(file)
+                if (file !in MaterializingTemps) collected.add(file)
                 return FileVisitResult.CONTINUE
             }
         },

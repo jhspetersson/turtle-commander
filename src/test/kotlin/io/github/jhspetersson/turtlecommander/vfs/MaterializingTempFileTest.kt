@@ -44,7 +44,7 @@ class MaterializingTempFileTest {
         val original = Files.readAllBytes(archive)
 
         open().use { vfs ->
-            Files.writeString(vfs.root.resolve("sub").resolve("${MATERIALIZING_TEMP_PREFIX}123.tmp"), "half written")
+            Files.writeString(MaterializingTemps.create(vfs.root.resolve("sub")), "half written")
             vfs.flush()
             assertEquals("content of a.txt", Files.readString(vfs.root.resolve("a.txt").also { vfs.materialize(it) }))
         }
@@ -55,7 +55,7 @@ class MaterializingTempFileTest {
     @Test
     fun `a materialization temp file is never written into the archive`() {
         open().use { vfs ->
-            Files.writeString(vfs.root.resolve("${MATERIALIZING_TEMP_PREFIX}123.tmp"), "half written")
+            Files.writeString(MaterializingTemps.create(vfs.root), "half written")
             Files.writeString(vfs.root.resolve("new.txt"), "x")
             vfs.flush()
         }
@@ -76,5 +76,29 @@ class MaterializingTempFileTest {
         }
 
         assertArrayEquals(original, Files.readAllBytes(archive))
+    }
+
+    @Test
+    fun `an entry whose name looks like a materialization temp file survives a repack`() {
+        val name = "${MATERIALIZING_TEMP_PREFIX}notes.txt"
+        TarArchiveOutputStream(Files.newOutputStream(archive)).use { out ->
+            for (entryName in listOf("a.txt", name)) {
+                val bytes = "content of $entryName".toByteArray()
+                val entry = TarArchiveEntry(entryName)
+                entry.size = bytes.size.toLong()
+                out.putArchiveEntry(entry)
+                out.write(bytes)
+                out.closeArchiveEntry()
+            }
+        }
+
+        open().use { vfs ->
+            kotlinx.coroutines.runBlocking { vfs.renameFile(vfs.root.resolve("a.txt"), "renamed.txt") }
+        }
+
+        val contents = TarArchiveInputStream(Files.newInputStream(archive)).use { tar ->
+            generateSequence { tar.nextEntry }.filter { !it.isDirectory }.associate { it.name to String(tar.readAllBytes()) }
+        }
+        assertEquals(mapOf("renamed.txt" to "content of a.txt", name to "content of $name"), contents)
     }
 }

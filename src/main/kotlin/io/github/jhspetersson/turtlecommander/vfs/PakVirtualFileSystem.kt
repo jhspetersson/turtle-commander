@@ -153,7 +153,7 @@ class PakVirtualFileSystem(
             pendingEntries.remove(path)
             return
         }
-        val tmp = Files.createTempFile(path.parent, MATERIALIZING_TEMP_PREFIX, ".tmp")
+        val tmp = MaterializingTemps.create(path.parent)
         try {
             raf.seek(pending.offset)
             Files.newOutputStream(tmp).use { out ->
@@ -171,7 +171,7 @@ class PakVirtualFileSystem(
             Files.setLastModifiedTime(tmp, pending.stubMtime)
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } finally {
-            Files.deleteIfExists(tmp)
+            MaterializingTemps.discard(tmp)
         }
         // Exactly the stub's mtime, so materialisation is invisible to the base class's
         // dirty-tracking fingerprint.

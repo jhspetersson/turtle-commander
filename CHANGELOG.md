@@ -11,6 +11,7 @@
 - Extract no longer reads the archive a second time to count its entries
 - Typing in the quick filter and changing folders fill only the view that is shown
 - Opening a zip reads its entry list one time less
+- A file whose name starts with ".tc-materializing-" is no longer dropped when an archive is saved
 
 ## [0.7.131] - 2026-12-03
 
