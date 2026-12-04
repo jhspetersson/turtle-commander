@@ -185,6 +185,10 @@ class PakVirtualFileSystem(
      * to where the stub actually lives now.
      */
     @Synchronized
+    override fun onContentReplaced(path: Path) {
+        pendingEntries.keys.removeIf { it.startsWith(path) }
+    }
+
     override fun onRenamed(source: Path, target: Path) {
         pendingEntries.remove(source.normalize())?.let { pending ->
             pendingEntries[target.normalize()] = pending

@@ -16,6 +16,7 @@
 - "Rename Existing" inside a zip archive renames both files
 - A failed multi-rename puts swapped names back, and a failed undo leaves the files under their new names instead of temporary ones
 - A split that fails while replacing an older set of parts leaves the old parts and their checksum file intact
+- Replacing a file in an archive with one of the same size and date is saved
 
 ## [0.7.131] - 2026-12-03
 

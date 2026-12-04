@@ -42,6 +42,8 @@ interface VirtualFileSystem : Closeable {
      */
     fun owns(path: Path): Boolean = path.normalize().startsWith(root.normalize())
 
+    fun markModified(path: Path) {}
+
     /**
      * Lazy-VFS hook: ensure the bytes for [path] are actually present on disk. The default
      * is a no-op because most VFS implementations extract everything up-front in `extract()`
@@ -116,6 +118,10 @@ object OpenVfsRegistry {
     }
 
     fun ownerOf(path: Path): VirtualFileSystem? = instances.firstOrNull { it.owns(path) }
+
+    fun markModified(path: Path) {
+        ownerOf(path)?.markModified(path)
+    }
 
     fun isInsideVfs(path: Path): Boolean = ownerOf(path) != null
 
@@ -776,6 +782,16 @@ abstract class AbstractTempDirVirtualFileSystem(
      */
     private var cleanFingerprint: Long = 0
 
+    @Volatile
+    private var modified = false
+
+    override fun markModified(path: Path) {
+        modified = true
+        onContentReplaced(path.normalize())
+    }
+
+    protected open fun onContentReplaced(path: Path) {}
+
     private fun computeFingerprint(): Long {
         var h = 1125899906842597L
         forEachArchiveEntry(tempDir) { path, relativeName ->
@@ -860,6 +876,7 @@ abstract class AbstractTempDirVirtualFileSystem(
     }
 
     private fun markClean() {
+        modified = false
         cleanFingerprint = computeFingerprint()
         cleanArchiveSignature = archiveSignature()
     }
@@ -868,8 +885,9 @@ abstract class AbstractTempDirVirtualFileSystem(
         // Repack only when the temp dir actually changed: read-only operations (copying a
         // file out of the archive, a plain refresh) must not rewrite the archive.
         val fingerprint = if (isReadOnly) cleanFingerprint else computeFingerprint()
-        if (fingerprint != cleanFingerprint) {
+        if (fingerprint != cleanFingerprint || (modified && !isReadOnly)) {
             repack(tempDir)
+            modified = false
             cleanFingerprint = fingerprint
             cleanArchiveSignature = archiveSignature()
             return

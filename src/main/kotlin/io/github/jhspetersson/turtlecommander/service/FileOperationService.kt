@@ -1129,6 +1129,7 @@ class FileOperationService(
             // paths outside any VFS.
             OpenVfsRegistry.materializeTreeIfNeeded(source)
             withReadOnlyCleared(target) { Files.move(source, target, *options) }
+            OpenVfsRegistry.markModified(target)
             return
         }
         val replaceExisting = StandardCopyOption.REPLACE_EXISTING in options
@@ -1167,6 +1168,7 @@ class FileOperationService(
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) return false
         return try {
             Files.move(source, target, StandardCopyOption.ATOMIC_MOVE)
+            OpenVfsRegistry.markModified(target)
             true
         } catch (_: IOException) {
             false
@@ -1247,6 +1249,7 @@ internal fun copyPreservingAttributes(source: Path, target: Path, replaceExistin
     } else {
         Files.copy(source, target, *options.toTypedArray())
     }
+    OpenVfsRegistry.markModified(target)
 }
 
 internal fun targetIsInsideSource(source: Path, target: Path): Boolean =
