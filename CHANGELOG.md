@@ -17,6 +17,7 @@
 - A failed multi-rename puts swapped names back, and a failed undo leaves the files under their new names instead of temporary ones
 - A split that fails while replacing an older set of parts leaves the old parts and their checksum file intact
 - Replacing a file in an archive with one of the same size and date is saved
+- Files moved into an archive are put back when the archive cannot be saved
 
 ## [0.7.131] - 2026-12-03
 

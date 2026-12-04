@@ -52,6 +52,11 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.FileSystems
 import java.nio.file.Files
+import java.nio.file.FileVisitResult
+import java.nio.file.LinkOption
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import io.github.jhspetersson.turtlecommander.service.copyPreservingAttributes
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -181,6 +186,11 @@ internal fun FileTab.runTransfer(
 
                 withLocks(transferWriteLocks(sources + listOf(destination))) {
                     val held = holdArchives(listOfNotNull(destinationArchive, sourceArchive))
+                    val movesIntoArchive = if (changesSources && destinationArchive != null) {
+                        withContext(Dispatchers.IO) { planMovesIntoArchive(sources, destination, destinationArchive.last().vfs) }
+                    } else {
+                        null
+                    }
                     try {
                         op(
                             sources,
@@ -201,7 +211,14 @@ internal fun FileTab.runTransfer(
                         withContext(Dispatchers.IO) { releaseArchives(held) }
                     }
                     if (destinationArchive != null) {
-                        withContext(Dispatchers.IO) { saveArchiveStackLocked(destinationArchive) }
+                        val saved = withContext(Dispatchers.IO) { saveArchiveStackLocked(destinationArchive) }
+                        if (!saved && movesIntoArchive != null) {
+                            val putBack = withContext(Dispatchers.IO) { movesIntoArchive.putBack() }
+                            if (putBack > 0) {
+                                sources.mapNotNull { it.parent }.toSet().forEach { fileOps.invalidateListingCache(it) }
+                                fileErrorNotification("$putBack moved file(s) were put back where they came from")
+                            }
+                        }
                     }
                 }
                 destinationArchive?.let { SharedVfsRegistry.notifyMutated(it.first().vfs) }
@@ -214,6 +231,65 @@ internal fun FileTab.runTransfer(
             }
         }
     }
+}
+
+internal class MovesIntoArchive(
+    private val files: List<Triple<Path, Path, Boolean>>,
+    private val newDirectories: List<Path>,
+) {
+    fun putBack(): Int {
+        var count = 0
+        for ((source, target, replacedAnEntry) in files) {
+            try {
+                if (Files.exists(source, LinkOption.NOFOLLOW_LINKS)) continue
+                if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) continue
+                OpenVfsRegistry.materializeIfNeeded(target)
+                source.parent?.let { Files.createDirectories(it) }
+                if (replacedAnEntry) {
+                    copyPreservingAttributes(target, source, replaceExisting = false, nofollow = true)
+                } else {
+                    Files.move(target, source)
+                }
+                count++
+            } catch (e: Exception) {
+                LOG_MOVES.warn("Could not put $target back to $source: ${e.message}")
+            }
+        }
+        for (directory in newDirectories.sortedByDescending { it.nameCount }) {
+            runCatching { Files.deleteIfExists(directory) }
+        }
+        return count
+    }
+}
+
+private val LOG_MOVES = com.intellij.openapi.diagnostic.Logger.getInstance(MovesIntoArchive::class.java)
+
+internal fun planMovesIntoArchive(sources: List<Path>, destination: Path, archive: VirtualFileSystem): MovesIntoArchive {
+    val files = mutableListOf<Triple<Path, Path, Boolean>>()
+    val newDirectories = mutableListOf<Path>()
+    for (top in sources) {
+        if (runCatching { archive.owns(top) }.getOrDefault(false)) continue
+        val name = top.fileName?.toString() ?: continue
+        val targetTop = destination.resolve(name)
+        runCatching {
+            Files.walkFileTree(top, object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    val target = targetTop.resolve(top.relativize(dir).toString())
+                    if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) newDirectories.add(target)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    val target = if (file == top) targetTop else targetTop.resolve(top.relativize(file).toString())
+                    files.add(Triple(file, target, Files.exists(target, LinkOption.NOFOLLOW_LINKS)))
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+            })
+        }
+    }
+    return MovesIntoArchive(files, newDirectories)
 }
 
 internal fun FileTab.archiveStackOwning(path: Path): List<VfsStackEntry>? {
