@@ -7,8 +7,8 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.util.zip.CRC32
 
 object SplitFileOperation {
@@ -86,24 +86,62 @@ object SplitFileOperation {
                 deleteTempFiles(pendingChunks)
                 return 0
             }
-
-            for ((tempPath, chunkPath) in pendingChunks) {
-                withReadOnlyCleared(chunkPath) { Files.move(tempPath, chunkPath, StandardCopyOption.REPLACE_EXISTING) }
-            }
         } catch (e: Exception) {
             deleteTempFiles(pendingChunks)
             throw e
         }
 
-        val committed = pendingChunks.map { it.second }.toSet()
-        for (stale in existingChunkFiles(targetDirectory, fileName)) {
-            if (stale !in committed && !stale.fileName.toString().endsWith(".crc")) {
-                deleteIfExistsClearingReadOnly(stale)
+        publish(targetDirectory, fileName, pendingChunks, fileSize, crc32.value)
+        return pendingChunks.size
+    }
+
+    private fun publish(
+        targetDirectory: Path,
+        fileName: String,
+        pendingChunks: List<Pair<Path, Path>>,
+        fileSize: Long,
+        crc32Value: Long,
+    ) {
+        val setAside = mutableListOf<Pair<Path, Path>>()
+        val published = mutableListOf<Path>()
+        try {
+            for (old in existingChunkFiles(targetDirectory, fileName)) {
+                if (!Files.isRegularFile(old, LinkOption.NOFOLLOW_LINKS)) continue
+                val aside = old.resolveSibling(old.fileName.toString() + OLD_SUFFIX)
+                deleteIfExistsClearingReadOnly(aside)
+                Files.move(old, aside)
+                setAside.add(old to aside)
+            }
+            for ((tempPath, chunkPath) in pendingChunks) {
+                Files.move(tempPath, chunkPath)
+                published.add(chunkPath)
+            }
+            published.add(targetDirectory.resolve("$fileName.crc"))
+            writeCrcFile(targetDirectory, fileName, fileSize, crc32Value, pendingChunks.size)
+        } catch (e: Exception) {
+            for (path in published) {
+                try {
+                    deleteIfExistsClearingReadOnly(path)
+                } catch (cleanup: Exception) {
+                    e.addSuppressed(cleanup)
+                }
+            }
+            for ((old, aside) in setAside.asReversed()) {
+                try {
+                    Files.move(aside, old)
+                } catch (restore: Exception) {
+                    e.addSuppressed(restore)
+                }
+            }
+            deleteTempFiles(pendingChunks)
+            throw e
+        }
+        for ((_, aside) in setAside) {
+            try {
+                deleteIfExistsClearingReadOnly(aside)
+            } catch (_: Exception) {
             }
         }
-
-        writeCrcFile(targetDirectory, fileName, fileSize, crc32.value, pendingChunks.size)
-        return pendingChunks.size
     }
 
     fun chunkCount(fileSize: Long, chunkSize: Long): Long =
@@ -174,4 +212,5 @@ object SplitFileOperation {
     const val MAX_CHUNKS = 999_999
     private const val BUFFER_SIZE = 64 * 1024
     private const val TEMP_SUFFIX = ".part"
+    private const val OLD_SUFFIX = ".tc-old"
 }

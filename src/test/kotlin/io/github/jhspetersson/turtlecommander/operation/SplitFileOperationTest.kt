@@ -450,4 +450,29 @@ class SplitFileOperationTest {
 
         assertTrue(SplitFileOperation.existingChunkFiles(targetDir, "x").isEmpty())
     }
+
+    @Test
+    fun `a split that cannot publish every chunk leaves the pre-existing set as it was`() {
+        val source = createTempFile(ByteArray(250) { it.toByte() })
+        val targetDir = createTempDir()
+        val name = source.fileName.toString()
+        val old1 = "old chunk one".toByteArray()
+        val oldCrc = "filename=$name\nsize=13\ncrc32=DEADBEEF\nparts=1\n".toByteArray()
+        Files.write(targetDir.resolve("$name.001"), old1)
+        Files.write(targetDir.resolve("$name.crc"), oldCrc)
+        val blocker = Files.createDirectory(targetDir.resolve("$name.002"))
+        Files.writeString(blocker.resolve("keep.txt"), "keep")
+
+        try {
+            SplitFileOperation.split(source, targetDir, 100, { _, _, _, _ -> }, { false })
+            fail("the split must fail when a chunk cannot be published")
+        } catch (_: java.io.IOException) {
+        }
+
+        assertArrayEquals(old1, Files.readAllBytes(targetDir.resolve("$name.001")))
+        assertArrayEquals(oldCrc, Files.readAllBytes(targetDir.resolve("$name.crc")))
+        val names = Files.list(targetDir).use { s -> s.map { it.fileName.toString() }.sorted().toList() }
+        assertEquals(listOf("$name.001", "$name.002", "$name.crc"), names)
+        assertEquals("keep", Files.readString(blocker.resolve("keep.txt")))
+    }
 }
