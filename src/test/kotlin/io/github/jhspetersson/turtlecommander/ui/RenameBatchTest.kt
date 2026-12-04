@@ -102,4 +102,43 @@ class RenameBatchTest {
         assertEquals(mapOf("a.txt" to "a.txt", "b.txt" to "b.txt"), contents())
         assertEquals(emptyList<Path>(), created)
     }
+
+    @Test
+    fun `a failure after two files swapped names puts every file back`() {
+        val a = file("a.txt")
+        val b = file("b.txt")
+        val c = file("c.txt")
+
+        val error = assertThrows(IOException::class.java) {
+            renameBatch(listOf(a to "b.txt", b to "a.txt", c to "z.txt")) { from, to ->
+                if (to.fileName.toString() == "z.txt") throw IOException("disk says no")
+                Files.move(from, to)
+            }
+        }
+
+        assertEquals(mapOf("a.txt" to "a.txt", "b.txt" to "b.txt", "c.txt" to "c.txt"), contents())
+        assertEquals(0, error.suppressed.size)
+    }
+
+    @Test
+    fun `undoing a batch whose old name is taken leaves the files under their new names`() {
+        val x = file("x.txt")
+        val y = file("y.txt")
+        val completed = listOf(dir.resolve("a.txt") to x, dir.resolve("b.txt") to y)
+        file("b.txt")
+
+        assertThrows(IOException::class.java) { undoRenameBatch(completed) }
+
+        assertEquals(mapOf("x.txt" to "x.txt", "y.txt" to "y.txt", "b.txt" to "b.txt"), contents())
+    }
+
+    @Test
+    fun `undoing a batch moves the files back and skips the ones that are gone`() {
+        val x = file("x.txt")
+        val completed = listOf(dir.resolve("a.txt") to x, dir.resolve("b.txt") to dir.resolve("gone.txt"))
+
+        undoRenameBatch(completed)
+
+        assertEquals(mapOf("a.txt" to "x.txt"), contents())
+    }
 }

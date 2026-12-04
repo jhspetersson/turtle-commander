@@ -1429,8 +1429,12 @@ internal fun FileTab.runMultiRename(pairs: List<Pair<FileEntry, String>>) {
             if (!insideArchive) navigateTo(currentPath)
         } catch (e: Exception) {
             directories.forEach { fileOps.invalidateListingCache(it) }
-            val leftovers = if (e.suppressed.isEmpty()) "" else " ${e.suppressed.size} file(s) could not be restored to their old names."
-            fileErrorNotification("Multi-rename failed, nothing was renamed: ${fileErrorMessage(e)}.$leftovers")
+            val outcome = if (e.suppressed.isEmpty()) {
+                "nothing was renamed"
+            } else {
+                "${e.suppressed.size} file(s) could not be restored to their old names"
+            }
+            fileErrorNotification("Multi-rename failed, $outcome: ${fileErrorMessage(e)}")
             if (currentVfs != null) refreshAfterVfsChange() else navigateTo(currentPath)
         }
     }
@@ -1445,6 +1449,18 @@ internal fun renameBatch(
     val planned = pairs.map { (source, finalName) ->
         source to (MultiRenameTemplate.resolveTarget(source, finalName, allowPaths) ?: throw IOException("Invalid file name: $finalName"))
     }
+    return moveBatch(planned, createdDirectories, move)
+}
+
+internal fun undoRenameBatch(completed: List<Pair<Path, Path>>) {
+    moveBatch(completed.filter { Files.exists(it.second) }.map { (original, current) -> current to original })
+}
+
+private fun moveBatch(
+    planned: List<Pair<Path, Path>>,
+    createdDirectories: MutableList<Path> = mutableListOf(),
+    move: (Path, Path) -> Unit = { from, to -> Files.move(from, to) },
+): List<Pair<Path, Path>> {
     val parked = mutableListOf<Triple<Path, Path, Path>>()
     val completed = mutableListOf<Pair<Path, Path>>()
     try {
@@ -1466,10 +1482,20 @@ internal fun renameBatch(
         return completed
     } catch (e: Exception) {
         val renamed = completed.toMap()
-        for ((original, temp, _) in parked) {
-            val current = renamed[original] ?: temp
+        val stuck = mutableSetOf<Path>()
+        for ((original, temp, finalPath) in parked) {
+            if (original !in renamed) continue
             try {
-                move(current, original)
+                move(finalPath, temp)
+            } catch (restore: Exception) {
+                e.addSuppressed(restore)
+                stuck.add(original)
+            }
+        }
+        for ((original, temp, _) in parked) {
+            if (original in stuck) continue
+            try {
+                move(temp, original)
             } catch (restore: Exception) {
                 e.addSuppressed(restore)
             }
@@ -1489,19 +1515,8 @@ internal fun FileTab.performMultiRenameUndo() {
     }
     fileOps.launch {
         try {
-            // Reverse via the same two-phase trick.
             withContext(Dispatchers.IO) {
-                val temps = mutableListOf<Triple<Path, Path, Path>>() // final, temp, original
-                for ((original, current) in batch) {
-                    if (!Files.exists(current)) continue
-                    val parent = current.parent ?: continue
-                    val temp = uniqueTemp(parent, current.fileName.toString())
-                    Files.move(current, temp)
-                    temps.add(Triple(current, temp, original))
-                }
-                for ((_, temp, original) in temps) {
-                    Files.move(temp, original)
-                }
+                undoRenameBatch(batch)
                 removeEmptyDirectories(created)
             }
             (batch.mapNotNull { it.first.parent } + batch.mapNotNull { it.second.parent } + created.mapNotNull { it.parent })
@@ -1511,7 +1526,15 @@ internal fun FileTab.performMultiRenameUndo() {
             MultiRenameUndo.createdDirectories = emptyList()
             navigateTo(currentPath)
         } catch (e: Exception) {
-            fileErrorNotification("Undo failed: ${fileErrorMessage(e)}")
+            batch.flatMap { listOf(it.first.parent, it.second.parent) }.filterNotNull().toSet()
+                .forEach { fileOps.invalidateListingCache(it) }
+            val outcome = if (e.suppressed.isEmpty()) {
+                "the files keep their new names"
+            } else {
+                "${e.suppressed.size} file(s) could not be put back under their new names"
+            }
+            fileErrorNotification("Undo failed, $outcome: ${fileErrorMessage(e)}")
+            navigateTo(currentPath)
         }
     }
 }

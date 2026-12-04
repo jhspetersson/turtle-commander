@@ -14,6 +14,7 @@
 - A file whose name starts with ".tc-materializing-" is no longer dropped when an archive is saved
 - Packing over an existing archive keeps the old archive when some files could not be packed
 - "Rename Existing" inside a zip archive renames both files
+- A failed multi-rename puts swapped names back, and a failed undo leaves the files under their new names instead of temporary ones
 
 ## [0.7.131] - 2026-12-03
 
