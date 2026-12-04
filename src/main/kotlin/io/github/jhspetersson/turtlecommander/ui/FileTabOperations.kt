@@ -1284,7 +1284,12 @@ internal fun FileTab.performRename(entry: FileEntry, newName: String): Job =
             }
             val rename: suspend () -> Unit = {
                 makeRoom()
-                renamePath(entry.path, newName, vfs)
+                val source = if (vfs != null && entry.path.fileSystem != FileSystems.getDefault()) {
+                    vfs.getPath(entry.path.toString())
+                } else {
+                    entry.path
+                }
+                renamePath(source, newName, vfs)
             }
             if (vfs != null) {
                 changeArchiveAndRelist(selectName = newName, holdArchive = false, change = rename)

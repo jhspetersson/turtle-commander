@@ -13,6 +13,7 @@
 - Opening a zip reads its entry list one time less
 - A file whose name starts with ".tc-materializing-" is no longer dropped when an archive is saved
 - Packing over an existing archive keeps the old archive when some files could not be packed
+- "Rename Existing" inside a zip archive renames both files
 
 ## [0.7.131] - 2026-12-03
 

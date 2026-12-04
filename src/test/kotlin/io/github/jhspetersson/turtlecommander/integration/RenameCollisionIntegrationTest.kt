@@ -173,7 +173,7 @@ class RenameCollisionIntegrationTest : BasePlatformTestCase() {
         Files.write(tar, tarBytes("a.txt" to "a".toByteArray(), "b.txt" to "b".toByteArray()))
         panel.openArchiveEntryInNewTab(tar, "a.txt", false)
         val archiveTab = panel.getTabAt(1)!!
-        waitFor("tab inside top.tar") { archiveTab.isInsideArchive && "b.txt" in tableNames(archiveTab) }
+        waitFor("tab inside top.tar") { listsArchive(archiveTab, "b.txt") }
         archiveTab.askRenameCollision = { RenameCollisionChoice.OVERWRITE }
 
         archiveTab.performRename(entryNamed(archiveTab, "a.txt"), "b.txt")
@@ -181,6 +181,9 @@ class RenameCollisionIntegrationTest : BasePlatformTestCase() {
         waitFor("only b.txt listed") { tableNames(archiveTab).filter { it.endsWith(".txt") } == listOf("b.txt") }
         waitFor("tar on disk rewritten") { tarEntries(Files.readAllBytes(tar)) == mapOf("b.txt" to "a") }
     }
+
+    private fun listsArchive(tab: FileTab, name: String): Boolean =
+        tab.currentVfs?.owns(tab.currentPath) == true && name in tableNames(tab)
 
     private fun tarBytes(vararg entries: Pair<String, ByteArray>): ByteArray {
         val out = ByteArrayOutputStream()
@@ -200,4 +203,31 @@ class RenameCollisionIntegrationTest : BasePlatformTestCase() {
         TarArchiveInputStream(ByteArrayInputStream(bytes)).use { tis ->
             generateSequence { tis.nextEntry }.associate { it.name to String(tis.readAllBytes()) }
         }
+
+    fun testRenameExistingInsideAZipRenamesBothFiles() {
+        val zip = tempDir.resolve("top.zip")
+        java.util.zip.ZipOutputStream(Files.newOutputStream(zip)).use { zos ->
+            for (name in listOf("a.txt", "b.txt")) {
+                zos.putNextEntry(java.util.zip.ZipEntry(name))
+                zos.write(name.substringBefore('.').toByteArray())
+                zos.closeEntry()
+            }
+        }
+        panel.openArchiveEntryInNewTab(zip, "a.txt", false)
+        val archiveTab = panel.getTabAt(1)!!
+        waitFor("tab inside top.zip") { listsArchive(archiveTab, "b.txt") }
+        archiveTab.askRenameCollision = { RenameCollisionChoice.RENAME_TARGET }
+        archiveTab.askRenameExistingName = { "c.txt" }
+
+        archiveTab.performRename(entryNamed(archiveTab, "a.txt"), "b.txt")
+
+        waitFor("b.txt and c.txt listed") { tableNames(archiveTab).filter { it.endsWith(".txt") }.sorted() == listOf("b.txt", "c.txt") }
+        waitFor("zip on disk rewritten") {
+            runCatching {
+                java.util.zip.ZipFile(zip.toFile()).use { zf ->
+                    zf.entries().asSequence().associate { it.name to String(zf.getInputStream(it).readAllBytes()) }
+                }
+            }.getOrNull() == mapOf("b.txt" to "a", "c.txt" to "b")
+        }
+    }
 }
