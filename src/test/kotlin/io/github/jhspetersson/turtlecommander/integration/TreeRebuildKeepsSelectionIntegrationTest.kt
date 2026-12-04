@@ -108,8 +108,8 @@ class TreeRebuildKeepsSelectionIntegrationTest : BasePlatformTestCase() {
         val started = CountDownLatch(1)
         vfs.gate = gate
         vfs.started = started
-        val staleA = pathOf("a")
         tab.setViewMode(ViewMode.TREE)
+        val staleA = pathOf("a")
         waitFor("the tree listing to start") { started.count == 0L }
         return gate to staleA
     }

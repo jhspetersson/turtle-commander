@@ -79,6 +79,5 @@ class ExternalSaveRefreshIntegrationTest : BasePlatformTestCase() {
         waitUntil("size update") { sizeOf("note.txt") == 5L }
         assertEquals(2L, sizeOf("other.txt"))
         assertEquals("note.txt", tab.getSelectedEntry()?.name)
-        assertEquals(5L, tab.listModel.elements().asSequence().first { it.name == "note.txt" }.size)
     }
 }

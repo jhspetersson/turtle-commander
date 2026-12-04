@@ -1163,18 +1163,12 @@ class FileTab(
 
         filteredEntries = filtered
         tableModel.setEntries(filtered)
-
-        listModel.clear()
-        listModel.addAll(filtered)
-
-        thumbnailListModel.clear()
-        thumbnailListModel.addAll(filtered)
+        syncListModels()
 
         // The full-hierarchy tree (TREE view without show-all-nested-files) is the one view a
         // flat name filter can't map onto, so it is left alone — showQuickFilter() refuses to
-        // open the bar there and setViewMode() drops an active filter on the way in. Every
-        // other case shows the flat tree, which filters like the rest.
-        if (viewMode != ViewMode.TREE || showAllNestedFiles) {
+        // open the bar there and setViewMode() drops an active filter on the way in.
+        if (viewMode == ViewMode.TREE && showAllNestedFiles) {
             populateFlatTree()
         }
 
@@ -1513,12 +1507,7 @@ class FileTab(
             filteredEntries = shown
 
             tableModel.setEntries(shown)
-
-            listModel.clear()
-            listModel.addAll(shown)
-
-            thumbnailListModel.clear()
-            thumbnailListModel.addAll(shown)
+            syncListModels()
 
             // Update tree model
             if (viewMode == ViewMode.TREE && !showAllNestedFiles) {
@@ -1526,7 +1515,7 @@ class FileTab(
                 // show-all-nested-files mode the entries are an already-flat file list, so it
                 // renders as flat leaves like the other views instead of a hierarchy.
                 rebuildFullTree(setOfNotNull(selectName), treeCursor)
-            } else {
+            } else if (viewMode == ViewMode.TREE) {
                 populateFlatTree()
                 if (treeCursor != null) selectFlatTreeEntry(treeCursor)
             }
@@ -1942,6 +1931,16 @@ class FileTab(
         } ?: return
         tree.setSelectionRow(row)
         tree.scrollRowToVisible(row)
+    }
+
+    internal fun syncListModels() {
+        syncListModel(listModel, viewMode == ViewMode.LIST)
+        syncListModel(thumbnailListModel, viewMode == ViewMode.THUMBNAIL)
+    }
+
+    private fun syncListModel(model: DefaultListModel<FileEntry>, shown: Boolean) {
+        if (!model.isEmpty) model.clear()
+        if (shown) model.addAll(filteredEntries)
     }
 
     internal fun populateFlatTree() {

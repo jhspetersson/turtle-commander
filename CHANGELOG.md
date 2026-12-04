@@ -9,6 +9,7 @@
 - Tab menu Copy as > Name inside an archive copies the archive or folder name
 - The settings page no longer stays "modified" when a saved font size is outside 8 to 48
 - Extract no longer reads the archive a second time to count its entries
+- Typing in the quick filter and changing folders fill only the view that is shown
 
 ## [0.7.131] - 2026-12-03
 

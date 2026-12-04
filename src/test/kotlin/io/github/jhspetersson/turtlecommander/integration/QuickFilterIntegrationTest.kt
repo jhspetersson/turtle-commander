@@ -183,7 +183,7 @@ class QuickFilterIntegrationTest : BasePlatformTestCase() {
         assertFalse(tab.isQuickFilterActive())
 
         assertEquals(1, tableEvents)
-        assertEquals(1, listAdds)
+        assertEquals(0, listAdds)
     }
 
     fun testHidingActiveFilterPopulatesModelsOnce() {
@@ -244,5 +244,87 @@ class QuickFilterIntegrationTest : BasePlatformTestCase() {
         putCursorOn(tab, "alpha.txt")
 
         assertEquals(listOf("notes.md"), selectedNames(tab))
+    }
+
+    private class ModelEvents(tab: FileTab) {
+        var table = 0
+        var list = 0
+        var thumbnail = 0
+        var tree = 0
+
+        init {
+            tab.tableModel.addTableModelListener { table++ }
+            tab.listModel.addListDataListener(counting { list++ })
+            tab.thumbnailListModel.addListDataListener(counting { thumbnail++ })
+            tab.treeModel.addTreeModelListener(object : javax.swing.event.TreeModelListener {
+                override fun treeNodesChanged(e: javax.swing.event.TreeModelEvent) { tree++ }
+                override fun treeNodesInserted(e: javax.swing.event.TreeModelEvent) { tree++ }
+                override fun treeNodesRemoved(e: javax.swing.event.TreeModelEvent) { tree++ }
+                override fun treeStructureChanged(e: javax.swing.event.TreeModelEvent) { tree++ }
+            })
+        }
+
+        private fun counting(onEvent: () -> Unit) = object : javax.swing.event.ListDataListener {
+            override fun intervalAdded(e: javax.swing.event.ListDataEvent) = onEvent()
+            override fun intervalRemoved(e: javax.swing.event.ListDataEvent) = onEvent()
+            override fun contentsChanged(e: javax.swing.event.ListDataEvent) = onEvent()
+        }
+    }
+
+    private fun listNames(model: javax.swing.DefaultListModel<io.github.jhspetersson.turtlecommander.model.FileEntry>): List<String> =
+        (0 until model.size()).map { model.getElementAt(it).name }.filter { it != ".." }
+
+    fun testFilteringInTheTableViewLeavesTheOtherViewsAlone() {
+        val tab = openTab()
+        val events = ModelEvents(tab)
+
+        tab.setQuickFilterText("*.txt")
+
+        assertEquals(listOf("alpha.txt", "beta.txt"), tableNames(tab).filter { it != ".." })
+        assertEquals(1, events.table)
+        assertEquals(0, events.list)
+        assertEquals(0, events.thumbnail)
+        assertEquals(0, events.tree)
+    }
+
+    fun testFilteringInTheListViewFillsOnlyTheListBesideTheTable() {
+        val tab = openTab()
+        tab.setViewMode(ViewMode.LIST)
+        val events = ModelEvents(tab)
+
+        tab.setQuickFilterText("*.txt")
+
+        assertEquals(listOf("alpha.txt", "beta.txt"), listNames(tab.listModel))
+        assertEquals(0, events.thumbnail)
+        assertEquals(0, events.tree)
+    }
+
+    fun testAViewEnteredWhileFilteredShowsTheFilteredEntries() {
+        val tab = openTab()
+        tab.setQuickFilterText("*.txt")
+
+        tab.setViewMode(ViewMode.LIST)
+        assertEquals(listOf("alpha.txt", "beta.txt"), listNames(tab.listModel))
+
+        tab.setViewMode(ViewMode.THUMBNAIL)
+        assertEquals(listOf("alpha.txt", "beta.txt"), listNames(tab.thumbnailListModel))
+        assertEquals(0, tab.listModel.size())
+
+        tab.setQuickFilterText("*.md")
+        tab.setViewMode(ViewMode.LIST)
+        assertEquals(listOf("notes.md"), listNames(tab.listModel))
+        assertEquals(0, tab.thumbnailListModel.size())
+    }
+
+    fun testAViewEnteredAfterNavigationShowsTheNewDirectory() {
+        val tab = openTab()
+        val sub = Files.createDirectory(tempDir.resolve("sub"))
+        Files.writeString(sub.resolve("inner.txt"), "i")
+
+        tab.fileOps.launch { tab.navigateTo(sub, requestFocus = false) }
+        waitForListing(tab, "inner.txt")
+        tab.setViewMode(ViewMode.THUMBNAIL)
+
+        assertEquals(listOf("inner.txt"), listNames(tab.thumbnailListModel))
     }
 }

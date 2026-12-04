@@ -73,6 +73,7 @@ class TreeLateLoadIntegrationTest : BasePlatformTestCase() {
         tab.vfsStack.add(VfsStackEntry(vfs, vfs.archivePath))
         val job = tab.fileOps.launch { tab.navigateTo(root, requestFocus = false) }
         waitFor("navigation to the archive root") { job.isCompleted }
+        tab.populateFlatTree()
     }
 
     override fun tearDown() {
