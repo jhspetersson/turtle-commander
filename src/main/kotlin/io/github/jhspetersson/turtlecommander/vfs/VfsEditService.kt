@@ -17,6 +17,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.io.IOException
 import java.nio.file.attribute.FileTime
 import java.util.concurrent.ConcurrentHashMap
 
@@ -32,8 +33,27 @@ class VfsStackEntry(
     internal fun tempFileChangedSinceWriteBack(): Boolean =
         tempFile != null && fileSignature(tempFile.toPath()) != writtenBackSignature
 
+    private var syncedContent: ByteArray? = tempFile?.let { contentDigest(it.toPath()) }
+
     internal fun markWrittenBack() {
         writtenBackSignature = tempFile?.let { fileSignature(it.toPath()) }
+        syncedContent = tempFile?.let { contentDigest(it.toPath()) }
+    }
+
+    internal fun parentCopyChangedElsewhere(): Boolean {
+        val synced = syncedContent ?: return false
+        OpenVfsRegistry.materializeIfNeeded(parentPath)
+        val current = contentDigest(parentPath) ?: return false
+        return !current.contentEquals(synced)
+    }
+
+    internal fun takeParentCopy(): Boolean {
+        val temp = tempFile?.toPath() ?: return false
+        if (tempFileChangedSinceWriteBack() || !parentCopyChangedElsewhere()) return false
+        Files.copy(parentPath, temp, StandardCopyOption.REPLACE_EXISTING)
+        markWrittenBack()
+        vfs.flush()
+        return true
     }
 
     fun cleanupTempFile() {
@@ -45,11 +65,30 @@ private fun fileSignature(path: Path): Pair<Long, FileTime>? = runCatching {
     Files.size(path) to Files.getLastModifiedTime(path)
 }.getOrNull()
 
+private fun contentDigest(path: Path): ByteArray? = runCatching {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    Files.newInputStream(path).use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    digest.digest()
+}.getOrNull()
+
 fun writeBackNestedStack(stack: List<VfsStackEntry>) {
     for (i in stack.indices.reversed()) {
         val entry = stack[i]
         if (entry.tempFile == null || i == 0 || !entry.tempFileChangedSinceWriteBack()) continue
         val parentEntry = stack[i - 1]
+        if (entry.parentCopyChangedElsewhere()) {
+            throw IOException(
+                "\"${entry.parentPath.fileName}\" was changed from another tab after it was opened here; " +
+                    "leave it and open it again to continue",
+            )
+        }
         Files.copy(entry.tempFile.toPath(), entry.parentPath, StandardCopyOption.REPLACE_EXISTING)
         val relPath = vfsRelativePath(parentEntry.vfs.root, entry.parentPath)
         parentEntry.vfs.flush()

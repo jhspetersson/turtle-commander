@@ -242,4 +242,30 @@ class ArchiveRenameWriteBackIntegrationTest : BasePlatformTestCase() {
         }
         assertEquals(mapOf("renamed/one.txt" to "one", "top.txt" to "top"), contents)
     }
+
+    private fun openNestedTwoEntries(panel: FileManagerPanel): FileTab {
+        panel.openArchiveEntryInNewTab(outerZip, "pair.zip", false)
+        val tab = panel.getTabAt(1)!!
+        waitFor("tab inside outer.zip") { tab.currentVfs?.owns(tab.currentPath) == true && "pair.zip" in tableNames(tab) }
+        tab.enterVfs(entryNamed(tab, "pair.zip"))
+        waitFor("tab inside pair.zip") { tab.vfsStack.size == 2 && "x.txt" in tableNames(tab) }
+        return tab
+    }
+
+    fun testTwoTabsInTheSameNestedArchiveKeepEachOthersChanges() {
+        Files.write(
+            outerZip,
+            zipBytes("pair.zip" to zipBytes("x.txt" to "x".toByteArray(), "y.txt" to "y".toByteArray())),
+        )
+        val first = openNestedTwoEntries(createPanel())
+        val second = openNestedTwoEntries(createPanel())
+
+        first.performRename(entryNamed(first, "x.txt"), "x2.txt")
+        waitFor("first change on disk") { innerNamesOnDisk("pair.zip") == setOf("x2.txt", "y.txt") }
+        waitFor("second tab shows the first tab's change") { "x2.txt" in tableNames(second) && "x.txt" !in tableNames(second) }
+
+        second.performRename(entryNamed(second, "y.txt"), "y2.txt")
+
+        waitFor("both changes on disk") { innerNamesOnDisk("pair.zip") == setOf("x2.txt", "y2.txt") }
+    }
 }

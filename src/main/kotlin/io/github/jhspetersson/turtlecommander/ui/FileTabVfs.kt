@@ -363,14 +363,29 @@ internal fun FileTab.onSharedVfsMutated() {
     fileOps.launch {
         val first = vfsStack.firstOrNull() ?: return@launch
         val vfs = first.vfs
-        withContext(Dispatchers.IO) {
+        val nested = vfsStack.getOrNull(1)
+        val nestedPosition = if (nested != null && vfsStack.size == 2 && currentVfs === nested.vfs) {
+            vfsRelativePath(nested.vfs, currentPath)
+        } else {
+            null
+        }
+        val refreshed = withContext(Dispatchers.IO) {
             vfsWriteMutex.withLock {
                 val second = vfsStack.getOrNull(1)
                 if (second != null) {
                     val rel = vfsRelativePath(vfs, second.parentPath)
                     second.parentPath = if (rel.isEmpty()) vfs.root else vfs.root.resolve(rel)
                 }
+                second != null && second === nested && vfsStack.size == 2 &&
+                    runCatching { second.takeParentCopy() }.getOrDefault(false)
             }
+        }
+        if (refreshed && nested != null && nestedPosition != null && currentVfs === nested.vfs) {
+            val newPath = if (nestedPosition.isEmpty()) nested.vfs.root else nested.vfs.root.resolve(nestedPosition)
+            val target = withContext(Dispatchers.IO) {
+                if (Files.exists(newPath)) newPath else nested.vfs.root
+            }
+            navigateTo(target, requestFocus = false)
         }
         if (vfsStack.size == 1 && currentVfs === vfs) {
             val rel = vfsRelativePath(vfs, currentPath)

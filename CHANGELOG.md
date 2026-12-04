@@ -18,6 +18,7 @@
 - A split that fails while replacing an older set of parts leaves the old parts and their checksum file intact
 - Replacing a file in an archive with one of the same size and date is saved
 - Files moved into an archive are put back when the archive cannot be saved
+- Two tabs inside the same nested archive no longer overwrite each other: the other tab picks up a saved change, and an out-of-date copy is not saved over it
 
 ## [0.7.131] - 2026-12-03
 
