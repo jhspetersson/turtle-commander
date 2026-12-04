@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.7.132] - 2026-12-04
+
 ### Fixed
 
 - Tab menu Copy as > Name inside an archive copies the archive or folder name
