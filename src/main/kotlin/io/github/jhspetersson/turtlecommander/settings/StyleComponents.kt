@@ -71,10 +71,12 @@ internal class ComponentStyleEditor(
         resetFrom(style)
     }
 
+    private fun offeredSize(size: Int): Int = if (size > 0) size.coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE) else 0
+
     fun resetFrom(style: ComponentStyle) {
         fontCombo.fontName = style.fontFamily.takeIf { it.isNotEmpty() }
-        val size = style.fontSize
-        sizeSpinner.value = if (size > 0) size.coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE) else DEFAULT_SIZE_LABEL
+        val size = offeredSize(style.fontSize)
+        sizeSpinner.value = if (size > 0) size else DEFAULT_SIZE_LABEL
         styleCombo.selectedIndex = when (style.fontStyle) {
             Font.BOLD -> 1
             Font.ITALIC -> 2
@@ -107,7 +109,7 @@ internal class ComponentStyleEditor(
         applyTo(tmp)
         val expected = ComponentStyle().apply {
             fontFamily = style.fontFamily
-            fontSize = style.fontSize
+            fontSize = offeredSize(style.fontSize)
             fontStyle = style.fontStyle
             fontColor = style.fontColor
             backgroundColor = style.backgroundColor

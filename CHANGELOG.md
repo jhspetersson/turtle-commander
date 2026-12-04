@@ -7,6 +7,7 @@
 ### Fixed
 
 - Tab menu Copy as > Name inside an archive copies the archive or folder name
+- The settings page no longer stays "modified" when a saved font size is outside 8 to 48
 
 ## [0.7.131] - 2026-12-03
 

@@ -33,4 +33,24 @@ class ComponentStyleEditorTest {
         editor.applyTo(out)
         assertEquals(0, out.fontSize)
     }
+
+    @Test
+    fun `a saved size outside the offered range does not make the editor modified`() {
+        for (size in listOf(4, 72, -3)) {
+            val saved = ComponentStyle().apply { fontSize = size }
+            val editor = ComponentStyleEditor("x", saved)
+
+            assertFalse("size $size", editor.isModified(saved))
+        }
+    }
+
+    @Test
+    fun `changing a size that was outside the offered range is still a modification`() {
+        val saved = ComponentStyle().apply { fontSize = 72 }
+        val editor = ComponentStyleEditor("x", saved)
+
+        editor.sizeSpinner.value = 20
+
+        assertTrue(editor.isModified(saved))
+    }
 }
