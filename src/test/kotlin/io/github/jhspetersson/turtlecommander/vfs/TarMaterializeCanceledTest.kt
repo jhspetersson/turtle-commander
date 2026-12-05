@@ -74,4 +74,60 @@ class TarMaterializeCanceledTest {
             assertArrayEquals(small, Files.readAllBytes(paths[1]))
         }
     }
+
+    private class CountingInput(private val delegate: java.io.InputStream) : java.io.InputStream() {
+        @Volatile var consumed = 0L
+
+        override fun read(): Int = delegate.read().also { if (it >= 0) consumed++ }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            delegate.read(buffer, offset, length).also { if (it > 0) consumed += it }
+
+        override fun skip(count: Long): Long = delegate.skip(count).also { consumed += it }
+
+        override fun close() = delegate.close()
+    }
+
+    private fun largeArchive(): Path {
+        val large = dir.resolve("large.tar")
+        TarArchiveOutputStream(Files.newOutputStream(large)).use { out ->
+            for ((name, bytes) in listOf("big.bin" to ByteArray(4 * 1024 * 1024) { (it % 251 + 1).toByte() }, "small.txt" to small)) {
+                val entry = TarArchiveEntry(name)
+                entry.size = bytes.size.toLong()
+                out.putArchiveEntry(entry)
+                out.write(bytes)
+                out.closeArchiveEntry()
+            }
+        }
+        return large
+    }
+
+    @Test
+    fun `a cancel in the middle of an entry does not read the rest of the archive`() {
+        var input: CountingInput? = null
+        TarVirtualFileSystem(largeArchive(), { path -> CountingInput(Files.newInputStream(path)).also { input = it } }, Files::newOutputStream).use { vfs ->
+            input = null
+            val paths = listOf(vfs.root.resolve("big.bin"), vfs.root.resolve("small.txt"))
+
+            OpenVfsRegistry.materializeAllIfNeeded(paths) { (input?.consumed ?: 0L) > 128 * 1024 }
+
+            assertTrue("read ${input?.consumed} bytes", (input?.consumed ?: 0L) < 1024 * 1024)
+            assertTrue(Files.readAllBytes(paths[0]).all { it == 0.toByte() })
+        }
+    }
+
+    @Test
+    fun `a cancel while passing over an entry does not read the rest of it`() {
+        var input: CountingInput? = null
+        TarVirtualFileSystem(largeArchive(), { path -> CountingInput(Files.newInputStream(path)).also { input = it } }, Files::newOutputStream).use { vfs ->
+            input = null
+            val wanted = listOf(vfs.root.resolve("small.txt"))
+
+            OpenVfsRegistry.materializeAllIfNeeded(wanted) { (input?.consumed ?: 0L) > 128 * 1024 }
+
+            assertTrue("read ${input?.consumed} bytes", (input?.consumed ?: 0L) < 2 * 1024 * 1024)
+            OpenVfsRegistry.materializeAllIfNeeded(wanted)
+            assertArrayEquals(small, Files.readAllBytes(wanted[0]))
+        }
+    }
 }

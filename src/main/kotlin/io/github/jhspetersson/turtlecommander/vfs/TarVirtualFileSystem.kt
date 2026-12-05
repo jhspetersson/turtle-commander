@@ -320,11 +320,19 @@ class TarVirtualFileSystem(
                 while (entry != null && byOrdinal.isNotEmpty() && !isCancelled()) {
                     ordinal++
                     byOrdinal.remove(ordinal)?.let { body(it, tar) }
+                    if (!passRestOfEntry(tar, isCancelled)) break
                     entry = tar.nextEntry
                 }
             }
         }
         return byOrdinal.values.toList()
+    }
+
+    private fun passRestOfEntry(tar: TarArchiveInputStream, isCancelled: () -> Boolean): Boolean {
+        while (true) {
+            if (isCancelled()) return false
+            if (tar.skip(SKIP_STEP) <= 0L) return true
+        }
     }
 
     private fun dropVanished(paths: List<Path>) {
@@ -527,3 +535,5 @@ class TarVirtualFileSystem(
         unresolvedSymlinks[relativeName] = linkTarget
     }
 }
+
+private const val SKIP_STEP = 1024L * 1024L
