@@ -141,4 +141,30 @@ class RenameBatchTest {
 
         assertEquals(mapOf("a.txt" to "x.txt"), contents())
     }
+
+    @Test
+    fun `cleaning up created folders leaves a file that took a folder's place`() {
+        val a = file("a.txt")
+        val created = mutableListOf<Path>()
+        val completed = renameBatch(listOf(a to "made/a.txt"), allowPaths = true, createdDirectories = created)
+        Files.move(completed.single().second, dir.resolve("elsewhere.txt"))
+        Files.delete(dir.resolve("made"))
+        Files.writeString(dir.resolve("made"), "not ours")
+
+        undoRenameBatch(completed)
+        removeEmptyDirectories(created)
+
+        assertEquals(mapOf("made" to "not ours", "elsewhere.txt" to "a.txt"), contents())
+    }
+
+    @Test
+    fun `cleaning up created folders removes the empty ones only`() {
+        val empty = Files.createDirectory(dir.resolve("empty"))
+        val full = Files.createDirectory(dir.resolve("full"))
+        Files.writeString(full.resolve("kept.txt"), "kept")
+
+        removeEmptyDirectories(listOf(empty, full))
+
+        assertEquals(listOf("full"), Files.list(dir).use { stream -> stream.map { it.fileName.toString() }.toList() })
+    }
 }

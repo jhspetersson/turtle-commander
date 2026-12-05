@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Undoing a multi-rename no longer deletes a file that replaced a folder the rename created
 - A pipe or device entry in a tar or cpio archive that is overwritten with an empty file is saved as a regular file
 
 ## [0.7.132] - 2026-12-04

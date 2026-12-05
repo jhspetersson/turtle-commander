@@ -25,6 +25,7 @@ internal fun resolveRenameDestination(source: Path, text: String): Path? =
 internal fun removeEmptyDirectories(directories: Collection<Path>) {
     for (directory in directories.sortedByDescending { it.nameCount }) {
         try {
+            if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) continue
             Files.delete(directory)
         } catch (_: IOException) {
         }
