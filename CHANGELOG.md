@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- A color rule with an enormous relative date amount no longer matches the wrong files
 - A slow folder listing, tree rebuild or archive open no longer replaces what the tab shows by then
 - Cancel works while files are still being counted
 - Files moved into an archive stay at their source until the archive is saved, so a failed save loses nothing

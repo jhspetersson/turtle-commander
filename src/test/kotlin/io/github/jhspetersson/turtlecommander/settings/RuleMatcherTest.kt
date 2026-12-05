@@ -320,6 +320,19 @@ class RuleMatcherTest {
     }
 
     @Test
+    fun `a relative date amount too large to express covers all of time`() {
+        val now = System.currentTimeMillis()
+        for (unit in DateUnit.entries) {
+            val within = RuleMatcher.Date(DateField.MODIFIED, DateOp.WITHIN_LAST, amount = Long.MAX_VALUE / 1000, unit = unit)
+            val older = RuleMatcher.Date(DateField.MODIFIED, DateOp.OLDER_THAN, amount = Long.MAX_VALUE / 1000, unit = unit)
+            assertTrue(unit.name, within.matches(meta(modified = now - DateUnit.DAYS.toMillis(1)), emptyContains))
+            assertTrue(unit.name, within.matches(meta(modified = 0L), emptyContains))
+            assertFalse(unit.name, older.matches(meta(modified = now - DateUnit.DAYS.toMillis(1)), emptyContains))
+            assertFalse(unit.name, older.matches(meta(modified = 0L), emptyContains))
+        }
+    }
+
+    @Test
     fun `date relative with non-positive amount never matches`() {
         val m = RuleMatcher.Date(DateField.MODIFIED, DateOp.WITHIN_LAST, amount = 0, unit = DateUnit.DAYS)
         assertFalse(m.matches(meta(modified = System.currentTimeMillis()), emptyContains))

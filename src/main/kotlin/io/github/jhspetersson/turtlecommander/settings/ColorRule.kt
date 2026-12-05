@@ -28,11 +28,18 @@ enum class DateOp { BEFORE, AFTER, BETWEEN, WITHIN_LAST, OLDER_THAN }
 enum class DateUnit {
     MINUTES, HOURS, DAYS, WEEKS;
 
-    fun toMillis(amount: Long): Long = when (this) {
-        MINUTES -> amount * 60_000L
-        HOURS -> amount * 3_600_000L
-        DAYS -> amount * 86_400_000L
-        WEEKS -> amount * 604_800_000L
+    fun toMillis(amount: Long): Long {
+        val unitMillis = when (this) {
+            MINUTES -> 60_000L
+            HOURS -> 3_600_000L
+            DAYS -> 86_400_000L
+            WEEKS -> 604_800_000L
+        }
+        return try {
+            Math.multiplyExact(amount, unitMillis)
+        } catch (_: ArithmeticException) {
+            if (amount < 0) Long.MIN_VALUE else Long.MAX_VALUE
+        }
     }
 }
 
