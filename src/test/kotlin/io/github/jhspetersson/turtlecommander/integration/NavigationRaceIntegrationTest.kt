@@ -10,6 +10,7 @@ import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
 import io.github.jhspetersson.turtlecommander.ui.getDisplayPath
+import io.github.jhspetersson.turtlecommander.ui.rebuildFullTree
 import io.github.jhspetersson.turtlecommander.vfs.VfsStackEntry
 import io.github.jhspetersson.turtlecommander.vfs.VirtualFileSystem
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import javax.swing.tree.DefaultMutableTreeNode
 
 class NavigationRaceIntegrationTest : BasePlatformTestCase() {
 
@@ -139,5 +141,41 @@ class NavigationRaceIntegrationTest : BasePlatformTestCase() {
 
         assertEquals(slow, tab.currentPath)
         assertEquals(listOf("slow-child"), shownNames())
+    }
+
+    private fun treeNames(): Set<String> =
+        tab.treeRootNode.depthFirstEnumeration().asSequence()
+            .mapNotNull { ((it as DefaultMutableTreeNode).userObject as? FileEntry)?.name }
+            .toSet()
+
+    private fun navigate(target: Path) {
+        val job = tab.fileOps.launch { tab.navigateTo(target, requestFocus = false) }
+        waitFor("navigation to $target") { job.isCompleted }
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+    }
+
+    fun testAnEarlierSlowTreeRebuildDoesNotReplaceALaterOne() {
+        navigate(slow)
+        val gate = CountDownLatch(1)
+        val begun = CountDownLatch(1)
+        vfs.gates[slow] = gate
+        vfs.started[slow] = begun
+        tab.rebuildFullTree()
+        waitFor("the first rebuild to list slow") { begun.count == 0L }
+
+        navigate(fast)
+        tab.rebuildFullTree()
+        waitFor("the second rebuild") { "fast-child" in treeNames() }
+
+        val listed = vfs.listings[slow]
+        gate.countDown()
+        repeat(10) {
+            Thread.sleep(50)
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        }
+
+        assertEquals(listed, vfs.listings[slow])
+        assertTrue(treeNames().toString(), "fast-child" in treeNames())
+        assertFalse(treeNames().toString(), "slow-child" in treeNames())
     }
 }

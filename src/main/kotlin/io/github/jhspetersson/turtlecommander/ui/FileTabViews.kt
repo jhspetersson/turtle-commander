@@ -119,6 +119,7 @@ private fun FileTab.treeSelectionEntryPaths(): Set<Path> =
 
 internal fun FileTab.rebuildFullTree(selectNames: Set<String> = emptySet(), cursorPath: Path? = null) {
     val selectionAtStart = treeSelectionEntryPaths()
+    val generation = treeRebuildGeneration.incrementAndGet()
     fileOps.launch {
         val vfs = currentVfs
 
@@ -173,6 +174,7 @@ internal fun FileTab.rebuildFullTree(selectNames: Set<String> = emptySet(), curs
         }
 
         withContext(Dispatchers.EDT) {
+            if (disposed || generation != treeRebuildGeneration.get()) return@withContext
             val chosenMeanwhile = treeSelectionEntryPaths().takeIf { it.isNotEmpty() && it != selectionAtStart }
             val leadMeanwhile = treeEntryPath(tree.leadSelectionPath)
             insideViewSwitch = true

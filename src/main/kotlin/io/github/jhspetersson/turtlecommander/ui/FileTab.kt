@@ -1422,6 +1422,8 @@ class FileTab(
 
     internal val navigationGeneration = AtomicInteger()
 
+    internal val treeRebuildGeneration = AtomicInteger()
+
     suspend fun navigateTo(path: Path, selectName: String? = null, requestFocus: Boolean = true) {
         val generation = navigationGeneration.incrementAndGet()
         val vfs = currentVfs
@@ -1944,6 +1946,7 @@ class FileTab(
     }
 
     internal fun populateFlatTree() {
+        treeRebuildGeneration.incrementAndGet()
         treeRootNode.removeAllChildren()
         for (entry in filteredEntries) {
             val node = DefaultMutableTreeNode(entry)
