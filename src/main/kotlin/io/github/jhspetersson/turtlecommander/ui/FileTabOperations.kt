@@ -177,7 +177,7 @@ internal fun FileTab.runTransfer(
                     return@withContext
                 }
                 indicator.text = "Counting files..."
-                val totalFiles = countFiles(sources, traverseJunctions)
+                val totalFiles = countFiles(sources, traverseJunctions) { indicator.isCanceled }
                 indicator.isIndeterminate = false
 
                 withLocks(transferWriteLocks(sources + listOf(destination))) {
@@ -328,7 +328,7 @@ internal fun FileTab.performDelete(forcePermanent: Boolean = false) {
                     sourcePaths.size
                 } else {
                     indicator.text = "Counting files..."
-                    countFiles(sourcePaths, traverseJunctions = false)
+                    countFiles(sourcePaths, traverseJunctions = false) { indicator.isCanceled }
                 }
                 indicator.isIndeterminate = false
 
@@ -781,7 +781,7 @@ internal fun FileTab.performPack() {
         withIndicatorProgress(project, "Packing files") { indicator ->
             withContext(NonCancellable) {
                 indicator.text = "Counting files..."
-                val totalFiles = countFiles(sourcePaths)
+                val totalFiles = countFiles(sourcePaths) { indicator.isCanceled }
                 indicator.isIndeterminate = false
 
                 val work: suspend () -> Unit = {

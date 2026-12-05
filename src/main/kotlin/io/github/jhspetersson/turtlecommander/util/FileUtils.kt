@@ -67,16 +67,28 @@ internal fun walkDirectoryTotals(directory: Path, isCancelled: () -> Boolean = {
     return DirectoryTotals(bytes, files, directories)
 }
 
-suspend fun countFiles(sources: List<Path>, traverseJunctions: Boolean = true): Int = withContext(Dispatchers.IO) {
+suspend fun countFiles(
+    sources: List<Path>,
+    traverseJunctions: Boolean = true,
+    isCancelled: () -> Boolean = { false },
+): Int = withContext(Dispatchers.IO) {
     var count = 0
+    var cancelled = false
+    fun stopIfCancelled(): Boolean {
+        if (isCancelled()) cancelled = true
+        return cancelled
+    }
     for (source in sources) {
+        if (cancelled) break
         if (Files.isDirectory(source)) {
             Files.walkFileTree(source, object : SimpleFileVisitor<Path>() {
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (stopIfCancelled()) return FileVisitResult.TERMINATE
                     count++
                     return FileVisitResult.CONTINUE
                 }
                 override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (stopIfCancelled()) return FileVisitResult.TERMINATE
                     if (attrs.isOther) {
                         if (!traverseJunctions) {
                             count++
@@ -92,6 +104,7 @@ suspend fun countFiles(sources: List<Path>, traverseJunctions: Boolean = true): 
                 }
             })
         } else {
+            if (stopIfCancelled()) break
             count++
         }
     }

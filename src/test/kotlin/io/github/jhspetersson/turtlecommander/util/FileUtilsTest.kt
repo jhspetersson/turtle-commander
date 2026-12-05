@@ -98,6 +98,19 @@ class FileUtilsTest {
     }
 
     @Test
+    fun `countFiles stops counting once it is canceled`() = runBlocking {
+        val first = Files.createDirectory(root.resolve("first"))
+        val second = Files.createDirectory(root.resolve("second"))
+        repeat(50) { Files.writeString(first.resolve("f$it.txt"), "x") }
+        repeat(50) { Files.writeString(second.resolve("f$it.txt"), "x") }
+        var polls = 0
+
+        val counted = countFiles(listOf(first, second)) { polls++ >= 10 }
+
+        assertEquals(10, counted)
+    }
+
+    @Test
     fun `countFiles returns 0 for an empty list`() = runBlocking {
         assertEquals(0, countFiles(emptyList()))
     }
