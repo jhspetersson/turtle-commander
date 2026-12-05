@@ -141,6 +141,7 @@ class ThumbnailCache(private val scope: CoroutineScope) {
                 throw e
             } catch (e: Exception) {
                 rememberUndecodable(path, stamp)
+                memoryCache.removeIf { it == path }
                 thisLogger().debug("Failed to create thumbnail for $path: ${e.message}")
             } finally {
                 loading.remove(path)

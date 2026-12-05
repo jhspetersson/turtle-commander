@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- The thumbnail of an image replaced by an unreadable file is dropped
 - A color rule with an enormous relative date amount no longer matches the wrong files
 - A slow folder listing, tree rebuild or archive open no longer replaces what the tab shows by then
 - Cancel works while files are still being counted

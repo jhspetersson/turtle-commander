@@ -97,6 +97,41 @@ class ThumbnailCacheStalenessTest : BasePlatformTestCase() {
         }
     }
 
+    private class FailingVfs(override val root: Path) : VirtualFileSystem {
+        @Volatile var failing = false
+        override val archivePath: Path = root.resolveSibling("failing.fake")
+        override suspend fun listFiles(directory: Path): List<FileEntry> = emptyList()
+        override fun isRoot(path: Path): Boolean = path == root
+        override fun getPath(relativePath: String): Path = root.resolve(relativePath)
+        override fun flush() {}
+        override suspend fun renameFile(source: Path, newName: String): Path = source
+        override fun close() {}
+        override fun materialize(path: Path) {
+            if (failing) throw java.io.IOException("cannot read the entry")
+        }
+    }
+
+    fun testAnImageThatCanNoLongerBeReadLosesItsOldThumbnail() {
+        val vfs = FailingVfs(tmp.resolve("failing"))
+        val image = writeImage(vfs.root, "photo.png", 1)
+        OpenVfsRegistry.register(vfs)
+        try {
+            load(image)
+            pollUntil("first load to finish") { !cache.isLoading(image) }
+            val changed = FileTime.fromMillis(Files.getLastModifiedTime(image).toMillis() + 10_000)
+            Files.setLastModifiedTime(image, changed)
+            vfs.failing = true
+
+            assertTrue(cache.requestThumbnail(image, changed, { true }, {}))
+            pollUntil("second load to finish") { !cache.isLoading(image) }
+
+            assertTrue(cache.isKnownUndecodable(image))
+            assertNull(cache.getCachedThumbnail(image))
+        } finally {
+            OpenVfsRegistry.unregister(vfs)
+        }
+    }
+
     fun testAChangedImageGetsANewThumbnail() {
         val image = writeImage(tmp, "photo.png", 1)
         load(image)
