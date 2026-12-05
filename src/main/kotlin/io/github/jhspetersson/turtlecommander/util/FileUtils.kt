@@ -358,6 +358,38 @@ internal fun <T> withReadOnlyCleared(path: Path, action: () -> T): T =
         }
     }
 
+internal fun isDirectoryLink(link: Path): Boolean {
+    if (java.io.File.separatorChar != '\\') return false
+    val attributes = runCatching { Files.getAttribute(link, "dos:attributes", LinkOption.NOFOLLOW_LINKS) as? Int }.getOrNull()
+    return attributes != null && attributes and 0x10 != 0
+}
+
+internal fun createSymbolicLinkOfKind(link: Path, linkTarget: Path, directoryLink: Boolean) {
+    val resolved = (link.parent ?: link).resolve(linkTarget).normalize()
+    if (!directoryLink || Files.exists(resolved, LinkOption.NOFOLLOW_LINKS)) {
+        Files.createSymbolicLink(link, linkTarget)
+        return
+    }
+    val placeholders = mutableListOf<Path>()
+    try {
+        var missing: Path? = resolved
+        val chain = ArrayDeque<Path>()
+        while (missing != null && !Files.exists(missing, LinkOption.NOFOLLOW_LINKS)) {
+            chain.addFirst(missing)
+            missing = missing.parent
+        }
+        runCatching {
+            for (directory in chain) {
+                Files.createDirectory(directory)
+                placeholders.add(directory)
+            }
+        }
+        Files.createSymbolicLink(link, linkTarget)
+    } finally {
+        for (directory in placeholders.asReversed()) runCatching { Files.delete(directory) }
+    }
+}
+
 internal fun stagingSibling(target: Path, kind: String): Path =
     target.resolveSibling("tc-$kind-${java.util.UUID.randomUUID().toString().take(8)}.tmp")
 

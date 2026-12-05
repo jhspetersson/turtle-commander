@@ -4,7 +4,9 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.thisLogger
 import io.github.jhspetersson.turtlecommander.operation.TarOutputStream
 import io.github.jhspetersson.turtlecommander.util.deleteIfExistsClearingReadOnly
+import io.github.jhspetersson.turtlecommander.util.createSymbolicLinkOfKind
 import io.github.jhspetersson.turtlecommander.util.descendUnlessCycle
+import io.github.jhspetersson.turtlecommander.util.isDirectoryLink
 import io.github.jhspetersson.turtlecommander.util.refusePipeOrDevice
 import io.github.jhspetersson.turtlecommander.util.stagingSibling
 import io.github.jhspetersson.turtlecommander.util.withReadOnlyCleared
@@ -450,7 +452,7 @@ class ArchiveService {
         }
         val linkTarget = Files.readSymbolicLink(source)
         if (replaceExisting) deleteIfExistsClearingReadOnly(target)
-        Files.createSymbolicLink(target, linkTarget)
+        createSymbolicLinkOfKind(target, linkTarget, isDirectoryLink(source))
     }
 
     private fun createExtractedLink(link: Path, linkTarget: String, replaceExisting: Boolean) {

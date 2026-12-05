@@ -1295,9 +1295,10 @@ private fun recreatesLinks(source: Path, target: Path): Boolean {
 
 private fun recreateLink(source: Path, target: Path, replaceExisting: Boolean) {
     val linkTarget = Files.readSymbolicLink(source)
+    val directoryLink = isDirectoryLink(source)
     if (replaceExisting && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
         val staged = stagingSibling(target, "link")
-        Files.createSymbolicLink(staged, linkTarget)
+        createSymbolicLinkOfKind(staged, linkTarget, directoryLink)
         try {
             withReadOnlyCleared(target) { Files.move(staged, target, StandardCopyOption.REPLACE_EXISTING) }
         } catch (e: Exception) {
@@ -1305,7 +1306,7 @@ private fun recreateLink(source: Path, target: Path, replaceExisting: Boolean) {
             throw e
         }
     } else {
-        Files.createSymbolicLink(target, linkTarget)
+        createSymbolicLinkOfKind(target, linkTarget, directoryLink)
     }
     runCatching {
         val times = Files.readAttributes(source, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)

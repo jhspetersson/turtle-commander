@@ -58,4 +58,36 @@ class SymlinkCopyWithoutPrivilegeTest {
 
         assertTrue(Files.isSymbolicLink(target))
     }
+
+    @Test
+    fun `a relative link to a folder copied before the folder still leads into it`() {
+        val source = Files.createDirectories(dir.resolve("from"))
+        Files.writeString(Files.createDirectories(source.resolve("folder")).resolve("inside.txt"), "inside")
+        val folderLink = source.resolve("to-folder")
+        Files.createSymbolicLink(folderLink, Path.of("folder"))
+        val destination = Files.createDirectories(dir.resolve("to"))
+
+        copyPreservingAttributes(folderLink, destination.resolve("to-folder"), replaceExisting = false, nofollow = true)
+        Files.writeString(Files.createDirectories(destination.resolve("folder")).resolve("inside.txt"), "inside")
+
+        assertTrue(Files.isSymbolicLink(destination.resolve("to-folder")))
+        assertEquals("folder", Files.readSymbolicLink(destination.resolve("to-folder")).toString())
+        assertTrue(Files.isDirectory(destination.resolve("to-folder")))
+        assertEquals("inside", Files.readString(destination.resolve("to-folder").resolve("inside.txt")))
+        assertEquals(listOf("folder", "to-folder"), Files.list(destination).use { s -> s.map { it.fileName.toString() }.sorted().toList() })
+    }
+
+    @Test
+    fun `a relative link to a missing folder outside the copy keeps its kind and leaves nothing behind`() {
+        val source = Files.createDirectories(dir.resolve("from"))
+        Files.createDirectories(dir.resolve("from-sibling"))
+        val folderLink = source.resolve("up")
+        Files.createSymbolicLink(folderLink, Path.of("..").resolve("from-sibling").resolve("deep"))
+        val destination = Files.createDirectories(dir.resolve("elsewhere").resolve("to"))
+
+        copyPreservingAttributes(folderLink, destination.resolve("up"), replaceExisting = false, nofollow = true)
+
+        assertTrue(Files.isSymbolicLink(destination.resolve("up")))
+        assertEquals(listOf("to"), Files.list(dir.resolve("elsewhere")).use { s -> s.map { it.fileName.toString() }.toList() })
+    }
 }
