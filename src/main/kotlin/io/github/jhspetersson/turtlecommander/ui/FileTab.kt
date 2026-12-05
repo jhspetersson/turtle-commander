@@ -1433,7 +1433,7 @@ class FileTab(
                 else -> fileOps.listFiles(path)
             }
         } catch (e: Exception) {
-            if (generation != navigationGeneration.get()) return
+            if (disposed || generation != navigationGeneration.get()) return
             // On the real filesystem, if the target no longer exists (e.g. the other panel
             // deleted an ancestor), fall back to the nearest surviving ancestor instead of
             // leaving the user stranded on a dead path.
@@ -1459,7 +1459,7 @@ class FileTab(
             return
         }
         withContext(Dispatchers.EDT) {
-            if (generation != navigationGeneration.get()) return@withContext
+            if (disposed || generation != navigationGeneration.get()) return@withContext
             // Save cursor position and column state for the current directory
             val cursorIndex = cursorIndexInActiveView()
             if (cursorIndex >= 0) {

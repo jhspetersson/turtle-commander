@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- A slow folder listing, tree rebuild or archive open no longer replaces what the tab shows by then
 - Cancel works while files are still being counted
 - Files moved into an archive stay at their source until the archive is saved, so a failed save loses nothing
 - A nested archive can be saved again after a failed save, and one deleted from its parent archive is not put back
