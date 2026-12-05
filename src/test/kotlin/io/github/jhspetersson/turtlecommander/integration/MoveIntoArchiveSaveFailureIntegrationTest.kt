@@ -175,8 +175,7 @@ class MoveIntoArchiveSaveFailureIntegrationTest : BasePlatformTestCase() {
         )
 
         waitFor("the archive to grow") { Files.size(pakPath) > before }
-        assertFalse(Files.exists(left.resolve("fine.txt")))
-        assertFalse(Files.exists(left.resolve("folder")))
+        waitFor("the sources to go") { !Files.exists(left.resolve("fine.txt")) && !Files.exists(left.resolve("folder")) }
     }
 
     private fun zipBytes(vararg entries: Pair<String, String>): ByteArray {
