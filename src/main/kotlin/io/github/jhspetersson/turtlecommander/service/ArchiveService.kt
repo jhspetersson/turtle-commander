@@ -375,17 +375,30 @@ class ArchiveService {
                 onTotal(entries.size + unresolvedLinks.size)
                 vfs.materializeAll(entries.filter { !it.isDirectory }.map { it.sourcePath })
                 val linksLast = entries.sortedBy { Files.isSymbolicLink(it.sourcePath) }
+                val linkSetByName = HashMap<String, Set<String>>()
+                for (set in vfs.hardLinkSets()) set.forEach { linkSetByName[it] = set }
+                val extractedMember = HashMap<Set<String>, Path>()
+                val extractedFolders = mutableListOf<Pair<Path, Path>>()
                 loop@ for ((sourcePath, relativePath, isDirectory) in linksLast) {
                     if (isCancelled()) break
                     if (isDirectory) {
                         val targetDir = destination.resolve(relativePath)
                         try {
                             Files.createDirectories(targetDir)
+                            extractedFolders.add(sourcePath to targetDir)
                         } catch (e: Exception) {
                             onError(targetDir, e)
                         }
                     } else {
                         val targetFile = destination.resolve(relativePath)
+                        val linkSet = linkSetByName[root.relativize(sourcePath).joinToString("/")]
+                        val place = { replaceExisting: Boolean ->
+                            val member = linkSet?.let { extractedMember[it] }
+                            if (member == null || !linkExtracted(member, targetFile, replaceExisting)) {
+                                copyExtracted(sourcePath, targetFile, replaceExisting)
+                                if (linkSet != null) extractedMember.putIfAbsent(linkSet, targetFile)
+                            }
+                        }
                         try {
                             // Lazy VFSs (currently .iso) populate the temp dir with sparse
                             // stubs; without this the copies below would write zero-filled
@@ -397,8 +410,7 @@ class ArchiveService {
                                     sourcePath, targetFile, policy, onOverwriteConfirm,
                                 ) { policy = it }
                                 when (action) {
-                                    ExtractAction.OVERWRITE ->
-                                        copyExtracted(sourcePath, targetFile, replaceExisting = true)
+                                    ExtractAction.OVERWRITE -> place(true)
                                     ExtractAction.SKIP -> { /* nothing */ }
                                     ExtractAction.CANCEL -> {
                                         stopped = true
@@ -406,7 +418,7 @@ class ArchiveService {
                                     }
                                 }
                             } else {
-                                copyExtracted(sourcePath, targetFile, replaceExisting = false)
+                                place(false)
                             }
                         } catch (e: Exception) {
                             onError(targetFile, e)
@@ -437,12 +449,29 @@ class ArchiveService {
                     extractedCount++
                     onProgress(extractedCount, relativePath)
                 }
+                for ((source, target) in extractedFolders.sortedByDescending { it.second.nameCount }) {
+                    runCatching {
+                        Files.setLastModifiedTime(target, vfs.recordedTime(source) ?: Files.getLastModifiedTime(source))
+                    }
+                }
             }
         } catch (_: VfsOpenCancelledException) {
         } catch (e: Exception) {
             thisLogger().warn("Failed to extract archive $archivePath: ${e.message}")
             onError(archivePath, e)
         }
+    }
+
+    private fun linkExtracted(member: Path, target: Path, replaceExisting: Boolean): Boolean = try {
+        if (!Files.isRegularFile(member, LinkOption.NOFOLLOW_LINKS)) {
+            false
+        } else {
+            if (replaceExisting) deleteIfExistsClearingReadOnly(target)
+            Files.createLink(target, member)
+            true
+        }
+    } catch (_: Exception) {
+        false
     }
 
     private fun copyExtracted(source: Path, target: Path, replaceExisting: Boolean) {

@@ -522,6 +522,11 @@ class TarVirtualFileSystem(
         entry.setGroupId(recorded.groupId)
     }
 
+    override fun recordedTime(path: Path): FileTime? = recordedTimes[normalizeRelativeName(tempDir, path)]
+
+    override fun hardLinkSets(): Collection<Set<String>> =
+        hardLinks.linkSets(tempDir).entries.groupBy({ it.value }, { it.key }).values.map { it.toSet() }
+
     override fun entryMetadata(path: Path): ArchiveEntryMetadata? =
         entryMetadataByName[normalizeRelativeName(tempDir, path)]?.let {
             ArchiveEntryMetadata(owner = it.userName, group = it.groupName, permissions = formatPosixMode(it.mode))

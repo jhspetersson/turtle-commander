@@ -415,6 +415,9 @@ class ZipExtractVirtualFileSystem(
         recordedDirectoryTimes.renameEntryKeys(oldName, newName)
     }
 
+    override fun recordedTime(path: Path): FileTime? =
+        recordedDirectoryTimes[tempDir.relativize(path).joinToString("/")]?.let { FileTime.fromMillis(it) }
+
     override fun entryMetadata(path: Path): ArchiveEntryMetadata? =
         entryUnixModeByName[tempDir.relativize(path).toString().replace('\\', '/')]
             ?.let { ArchiveEntryMetadata(permissions = formatPosixMode(it)) }

@@ -178,6 +178,9 @@ class SevenZipVirtualFileSystem(
         recordedDirectoryTimes.renameEntryKeys(oldName, newName)
     }
 
+    override fun recordedTime(path: Path): FileTime? =
+        recordedDirectoryTimes[normalizeRelativeName(tempDir, path)]?.let { FileTime.fromMillis(it.time) }
+
     override fun entryMetadata(path: Path): ArchiveEntryMetadata? {
         val attributes = entryMetadataByName[normalizeRelativeName(tempDir, path)]?.windowsAttributes ?: return null
         if (attributes and UNIX_EXTENSION == 0) return null

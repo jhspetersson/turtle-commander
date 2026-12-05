@@ -233,6 +233,11 @@ class CpioVirtualFileSystem(
         cpio.closeArchiveEntry()
     }
 
+    override fun recordedTime(path: Path): FileTime? = recordedTimes[normalizeRelativeName(tempDir, path)]
+
+    override fun hardLinkSets(): Collection<Set<String>> =
+        hardLinkGroups.linkSets(tempDir).entries.groupBy({ it.value }, { it.key }).values.map { it.toSet() }
+
     override fun entryMetadata(path: Path): ArchiveEntryMetadata? {
         val metadata = entryMetadata[normalizeRelativeName(tempDir, path)] ?: return null
         return ArchiveEntryMetadata(
