@@ -56,6 +56,7 @@ class ArchiveService {
         onError: (path: Path, error: Exception) -> Unit,
         isCancelled: () -> Boolean,
     ): Int = withContext(Dispatchers.IO) {
+        if (isCancelled()) return@withContext 0
         OpenVfsRegistry.materializeTreesIfNeeded(sourcePaths)
         packStaged(archivePath, isCancelled, onError, keepsOldEntries = appendToExisting) { staged ->
             if (appendToExisting && Files.exists(archivePath)) {
@@ -162,6 +163,7 @@ class ArchiveService {
         onError: (path: Path, error: Exception) -> Unit,
         isCancelled: () -> Boolean,
     ): Int = withContext(Dispatchers.IO) {
+        if (isCancelled()) return@withContext 0
         OpenVfsRegistry.materializeTreesIfNeeded(sourcePaths)
         packStaged(archivePath, isCancelled, onError, keepsOldEntries = false) { staged ->
             var successCount = 0
