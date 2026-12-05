@@ -70,6 +70,8 @@ class PakVirtualFileSystem(
     openProgress: VfsOpenProgress? = null,
 ) : AbstractTempDirVirtualFileSystem("turtle-pak-", openProgress) {
 
+    override val storesEmptyDirectories: Boolean get() = false
+
     /**
      * A still-unmaterialised stub: the entry's (offset, size) in the archive plus the
      * stub's size and mtime as created. PAK's directory gives random access, so unlike

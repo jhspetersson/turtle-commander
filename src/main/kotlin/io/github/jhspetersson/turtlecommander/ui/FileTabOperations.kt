@@ -195,8 +195,7 @@ internal fun FileTab.runTransfer(
                 withLocks(transferWriteLocks(movable + listOf(destination))) {
                     val held = holdArchives(listOfNotNull(destinationArchive, sourceArchive))
                     val keptSources = if (changesSources && destinationArchive != null) {
-                        val archive = destinationArchive.last().vfs
-                        KeptSources { source -> !archive.owns(source) }
+                        KeptSources(destinationArchive.last().vfs)
                     } else {
                         null
                     }
@@ -237,8 +236,8 @@ internal fun FileTab.runTransfer(
                                 }
                                 failures.firstOrNull()?.let { (path, error) ->
                                     fileErrorNotification(
-                                        "${failures.size} item(s) were copied into the archive but could not be removed " +
-                                            "from where they came from, including ${path.fileName}: ${fileErrorMessage(error)}",
+                                        "${failures.size} item(s) were left where they came from, " +
+                                            "including ${path.fileName}: ${fileErrorMessage(error)}",
                                     )
                                 }
                             } else {

@@ -738,7 +738,7 @@ class FileOperationService(
             kept.discard(backup)
             throw e
         }
-        kept.copied(source, target, replaceExisting, backup)
+        kept.copied(source, target, replaceExisting, backup, attrs)
     }
 
     private data class MoveDirResult(val movedCount: Int, val cancelled: Boolean, val leftBehind: Boolean)
@@ -818,7 +818,7 @@ class FileOperationService(
         }
 
         if (kept != null) {
-            kept.emptied(source)
+            kept.emptied(source, target)
             return MoveDirResult(movedCount, cancelled = false, leftBehind = leftBehind)
         }
 

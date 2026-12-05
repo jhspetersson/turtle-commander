@@ -37,6 +37,8 @@ class ArVirtualFileSystem(
     private val repackOutput: (Path) -> OutputStream = { Files.newOutputStream(it) },
 ) : AbstractTempDirVirtualFileSystem("turtle-ar-", openProgress) {
 
+    override val storesEmptyDirectories: Boolean get() = false
+
     private data class ArEntryMetadata(
         val mode: Int,
         val userId: Int,

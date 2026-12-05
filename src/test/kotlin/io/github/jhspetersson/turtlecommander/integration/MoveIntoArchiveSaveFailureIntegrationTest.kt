@@ -12,6 +12,7 @@ import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
 import io.github.jhspetersson.turtlecommander.ui.enterVfs
+import io.github.jhspetersson.turtlecommander.ui.refreshAfterVfsChange
 import io.github.jhspetersson.turtlecommander.ui.runTransfer
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -306,5 +307,44 @@ class MoveIntoArchiveSaveFailureIntegrationTest : BasePlatformTestCase() {
         assertTrue(notified("into itself"))
         assertTrue(Files.isRegularFile(pakPath))
         assertEquals(setOf("existing.txt", "old.txt", "fine.txt"), pakContents(pakPath).keys)
+    }
+
+    private fun innerZipTexts(pak: Path, entry: String): Map<String, String> {
+        val bytes = Files.readAllBytes(pak)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val directoryOffset = buffer.getInt(4)
+        val count = buffer.getInt(8) / 64
+        val at = (0 until count).map { directoryOffset + it * 64 }.first { String(bytes, it, 56).trimEnd(0.toChar()) == entry }
+        val zipped = bytes.copyOfRange(buffer.getInt(at + 56), buffer.getInt(at + 56) + buffer.getInt(at + 60))
+        return java.util.zip.ZipInputStream(zipped.inputStream()).use { zip ->
+            generateSequence { zip.nextEntry }.associate { it.name to String(zip.readAllBytes()) }
+        }
+    }
+
+    fun testAnEntryReplacedInANestedArchiveIsBackAfterTheOuterSaveFailed() {
+        val nestedPak = pakPath.resolveSibling("nested.pak")
+        Files.write(nestedPak, pakBytes("inner.zip" to zipBytes("x.txt" to "x", "fine.txt" to "original")))
+        rightPanel.openArchiveEntryInNewTab(nestedPak, "inner.zip", false)
+        val tab = rightPanel.getActiveTab()!!
+        waitFor("pak opened") { tab.currentVfs?.owns(tab.currentPath) == true && "inner.zip" in tableNames(tab) }
+        val innerEntry = (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it) }.first { it.name == "inner.zip" }
+        tab.enterVfs(innerEntry)
+        waitFor("inner zip opened") { tab.vfsStack.size == 2 && "x.txt" in tableNames(tab) }
+        val blocker = tab.vfsStack[0].vfs.root.resolve(longName)
+        Files.writeString(blocker, "blocks the outer save")
+        val original = Files.readAllBytes(nestedPak)
+
+        move(leftPanel.getTabAt(0)!!, listOf(left.resolve("fine.txt"), left.resolve("folder")), tab.currentPath)
+
+        waitForFailedSave()
+        settle()
+        assertEquals("fine", read(left.resolve("fine.txt")))
+        Files.delete(blocker)
+        tab.fileOps.launch { tab.refreshAfterVfsChange() }
+        waitFor("the outer archive to be saved") { !Files.readAllBytes(nestedPak).contentEquals(original) }
+        settle()
+
+        assertEquals(mapOf("x.txt" to "x", "fine.txt" to "original"), innerZipTexts(nestedPak, "inner.zip"))
+        assertEquals("fine", read(left.resolve("fine.txt")))
     }
 }
