@@ -6,6 +6,7 @@ import io.github.jhspetersson.turtlecommander.operation.TarOutputStream
 import io.github.jhspetersson.turtlecommander.util.deleteIfExistsClearingReadOnly
 import io.github.jhspetersson.turtlecommander.util.descendUnlessCycle
 import io.github.jhspetersson.turtlecommander.util.refusePipeOrDevice
+import io.github.jhspetersson.turtlecommander.util.withReadOnlyCleared
 import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
 import io.github.jhspetersson.turtlecommander.vfs.VfsOpenCancelledException
 import io.github.jhspetersson.turtlecommander.vfs.VfsOpenProgress
@@ -362,7 +363,8 @@ class ArchiveService {
                         return FileVisitResult.CONTINUE
                     }
                 })
-                onTotal(entries.size)
+                val unresolvedLinks = vfs.unresolvedLinks.filterKeys { !Files.exists(root.resolve(it), LinkOption.NOFOLLOW_LINKS) }
+                onTotal(entries.size + unresolvedLinks.size)
                 vfs.materializeAll(entries.filter { !it.isDirectory }.map { it.sourcePath })
                 val linksLast = entries.sortedBy { Files.isSymbolicLink(it.sourcePath) }
                 loop@ for ((sourcePath, relativePath, isDirectory) in linksLast) {
@@ -402,6 +404,28 @@ class ArchiveService {
                     extractedCount++
                     onProgress(extractedCount, relativePath)
                 }
+                links@ for ((relativePath, linkTarget) in unresolvedLinks) {
+                    if (isCancelled()) break
+                    val targetLink = destination.resolve(relativePath)
+                    try {
+                        targetLink.parent?.let { Files.createDirectories(it) }
+                        val exists = Files.exists(targetLink, LinkOption.NOFOLLOW_LINKS)
+                        val action = if (exists) {
+                            resolveExtractAction(root.resolve(relativePath), targetLink, policy, onOverwriteConfirm) { policy = it }
+                        } else {
+                            ExtractAction.OVERWRITE
+                        }
+                        when (action) {
+                            ExtractAction.OVERWRITE -> createExtractedLink(targetLink, linkTarget, replaceExisting = exists)
+                            ExtractAction.SKIP -> { }
+                            ExtractAction.CANCEL -> break@links
+                        }
+                    } catch (e: Exception) {
+                        onError(targetLink, e)
+                    }
+                    extractedCount++
+                    onProgress(extractedCount, relativePath)
+                }
             }
         } catch (_: VfsOpenCancelledException) {
         } catch (e: Exception) {
@@ -418,6 +442,27 @@ class ArchiveService {
         val linkTarget = Files.readSymbolicLink(source)
         if (replaceExisting) deleteIfExistsClearingReadOnly(target)
         Files.createSymbolicLink(target, linkTarget)
+    }
+
+    private fun createExtractedLink(link: Path, linkTarget: String, replaceExisting: Boolean) {
+        try {
+            val target = link.fileSystem.getPath(linkTarget)
+            if (!replaceExisting) {
+                Files.createSymbolicLink(link, target)
+                return
+            }
+            val staged = link.resolveSibling("${link.fileName}.${java.util.UUID.randomUUID().toString().take(8)}.tc-link")
+            Files.createSymbolicLink(staged, target)
+            try {
+                withReadOnlyCleared(link) { Files.move(staged, link, StandardCopyOption.REPLACE_EXISTING) }
+            } catch (e: Exception) {
+                runCatching { Files.deleteIfExists(staged) }
+                throw e
+            }
+        } catch (e: Exception) {
+            val reason = e.message ?: e.javaClass.simpleName
+            throw IOException("the symbolic link to \"$linkTarget\" could not be created: $reason", e)
+        }
     }
 
     private enum class ExtractAction { OVERWRITE, SKIP, CANCEL }

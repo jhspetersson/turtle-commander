@@ -68,6 +68,8 @@ class TarVirtualFileSystem(
      */
     private val unresolvedSymlinks = linkedMapOf<String, String>()
 
+    override val unresolvedLinks: Map<String, String> get() = unresolvedSymlinks.toMap()
+
     /**
      * A still-unmaterialised stub: the ordinal of its entry in the archive stream plus the
      * stub's size and mtime as created. The metadata keeps materialisation invisible to the

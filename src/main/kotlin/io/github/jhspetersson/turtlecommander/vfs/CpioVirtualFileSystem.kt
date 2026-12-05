@@ -42,6 +42,8 @@ class CpioVirtualFileSystem(
 
     private val entryMetadata = mutableMapOf<String, CpioEntryMetadata>()
     private val unresolvedSymlinks = linkedMapOf<String, String>()
+
+    override val unresolvedLinks: Map<String, String> get() = unresolvedSymlinks.toMap()
     private val recordedTimes = mutableMapOf<String, FileTime>()
     private val hardLinkGroups = HardLinkGroups()
 

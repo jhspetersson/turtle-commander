@@ -25,6 +25,7 @@ interface VirtualFileSystem : Closeable {
     val root: Path
     val isReadOnly: Boolean get() = false
     val unextractableEntries: List<String> get() = emptyList()
+    val unresolvedLinks: Map<String, String> get() = emptyMap()
     suspend fun listFiles(directory: Path): List<FileEntry>
     fun isRoot(path: Path): Boolean
     fun getPath(relativePath: String): Path
