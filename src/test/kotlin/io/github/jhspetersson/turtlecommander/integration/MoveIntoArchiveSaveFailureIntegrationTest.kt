@@ -11,6 +11,7 @@ import io.github.jhspetersson.turtlecommander.service.OverwritePolicy
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
+import io.github.jhspetersson.turtlecommander.ui.enterVfs
 import io.github.jhspetersson.turtlecommander.ui.runTransfer
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -50,6 +51,9 @@ class MoveIntoArchiveSaveFailureIntegrationTest : BasePlatformTestCase() {
 
     override fun tearDown() {
         try {
+            NotificationsManager.getNotificationsManager()
+                .getNotificationsOfType(Notification::class.java, project)
+                .forEach { it.expire() }
             Disposer.dispose(parentDisposable)
             PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
             tempDir.toFile().deleteRecursively()
@@ -72,6 +76,20 @@ class MoveIntoArchiveSaveFailureIntegrationTest : BasePlatformTestCase() {
         header.putInt(12 + data.size())
         header.putInt(directory.capacity())
         return header.array() + data.toByteArray() + directory.array()
+    }
+
+    private fun pakContents(path: Path): Map<String, String> {
+        val bytes = Files.readAllBytes(path)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val directoryOffset = buffer.getInt(4)
+        val count = buffer.getInt(8) / 64
+        return (0 until count).associate { index ->
+            val at = directoryOffset + index * 64
+            val name = String(bytes, at, 56).trimEnd(0.toChar())
+            val offset = buffer.getInt(at + 56)
+            val size = buffer.getInt(at + 60)
+            name to String(bytes, offset, size)
+        }
     }
 
     private fun createPanel(root: Path): FileManagerPanel {
@@ -101,7 +119,6 @@ class MoveIntoArchiveSaveFailureIntegrationTest : BasePlatformTestCase() {
         val pakTab = rightPanel.getActiveTab()!!
         waitFor("pak opened") { pakTab.currentVfs?.owns(pakTab.currentPath) == true && "existing.txt" in tableNames(pakTab) }
         val archiveRoot = pakTab.currentPath
-        val original = Files.readAllBytes(pakPath)
         val sources = listOf(longName, "fine.txt", "old.txt", "folder").map { left.resolve(it) }
         val localTab = leftPanel.getTabAt(0)!!
 
@@ -128,11 +145,13 @@ class MoveIntoArchiveSaveFailureIntegrationTest : BasePlatformTestCase() {
                 read(left.resolve("old.txt")) == "replacement" &&
                 read(left.resolve("folder").resolve("inner.txt")) == "inner"
         }
-        assertEquals(original.toList(), Files.readAllBytes(pakPath).toList())
+        settle()
+        assertEquals(mapOf("existing.txt" to "e", "old.txt" to "old"), pakContents(pakPath))
         val root = pakTab.currentVfs!!.root
         assertFalse(Files.exists(root.resolve(longName)))
         assertFalse(Files.exists(root.resolve("fine.txt")))
         assertFalse(Files.exists(root.resolve("folder")))
+        assertEquals("old", read(root.resolve("old.txt")))
     }
 
     fun testFilesMovedIntoAnArchiveThatCanBeSavedAreGoneFromTheSource() {
@@ -157,5 +176,116 @@ class MoveIntoArchiveSaveFailureIntegrationTest : BasePlatformTestCase() {
         waitFor("the archive to grow") { Files.size(pakPath) > before }
         assertFalse(Files.exists(left.resolve("fine.txt")))
         assertFalse(Files.exists(left.resolve("folder")))
+    }
+
+    private fun zipBytes(vararg entries: Pair<String, String>): ByteArray {
+        val out = ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { zos ->
+            for ((name, text) in entries) {
+                zos.putNextEntry(java.util.zip.ZipEntry(name))
+                zos.write(text.toByteArray())
+                zos.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun move(tab: FileTab, sources: List<Path>, destination: Path) {
+        tab.runTransfer(
+            sources = sources,
+            destination = destination,
+            initialPolicy = OverwritePolicy.OVERWRITE_ALL,
+            taskTitle = "Moving files",
+            progressVerb = "Moving",
+            errorVerb = "move",
+            op = tab.fileOps::moveFilesWithProgress,
+            traverseJunctions = false,
+            changesSources = true,
+        )
+    }
+
+    private fun settle() {
+        repeat(15) {
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+            Thread.sleep(100)
+        }
+    }
+
+    private fun waitForFailedSave() {
+        waitFor("the failed save to be reported") {
+            NotificationsManager.getNotificationsManager()
+                .getNotificationsOfType(Notification::class.java, project)
+                .any { "were not saved" in it.content }
+        }
+    }
+
+    fun testSameNamedFilesAndEmptyFoldersSurviveAFailedSave() {
+        Files.writeString(Files.createDirectory(left.resolve("a")).resolve("item.txt"), "first")
+        Files.writeString(Files.createDirectory(left.resolve("b")).resolve("item.txt"), "second")
+        Files.createDirectories(left.resolve("holder").resolve("empty"))
+        rightPanel.openArchiveEntryInNewTab(pakPath, "existing.txt", false)
+        val pakTab = rightPanel.getActiveTab()!!
+        waitFor("pak opened") { pakTab.currentVfs?.owns(pakTab.currentPath) == true && "existing.txt" in tableNames(pakTab) }
+        val sources = listOf(
+            left.resolve("a").resolve("item.txt"),
+            left.resolve("b").resolve("item.txt"),
+            left.resolve("holder"),
+            left.resolve(longName),
+        )
+
+        move(leftPanel.getTabAt(0)!!, sources, pakTab.currentPath)
+
+        waitForFailedSave()
+        settle()
+        assertEquals("first", read(left.resolve("a").resolve("item.txt")))
+        assertEquals("second", read(left.resolve("b").resolve("item.txt")))
+        assertTrue(Files.isDirectory(left.resolve("holder").resolve("empty")))
+        assertEquals("long", read(left.resolve(longName)))
+        assertEquals(mapOf("existing.txt" to "e", "old.txt" to "old"), pakContents(pakPath))
+        val root = pakTab.currentVfs!!.root
+        assertFalse(Files.exists(root.resolve("item.txt")))
+        assertFalse(Files.exists(root.resolve("holder")))
+    }
+
+    fun testFilesMovedIntoANestedArchiveStayWhenTheOuterArchiveCannotBeSaved() {
+        val nestedPak = pakPath.resolveSibling("nested.pak")
+        Files.write(nestedPak, pakBytes("inner.zip" to zipBytes("x.txt" to "x")))
+        rightPanel.openArchiveEntryInNewTab(nestedPak, "inner.zip", false)
+        val tab = rightPanel.getActiveTab()!!
+        waitFor("pak opened") { tab.currentVfs?.owns(tab.currentPath) == true && "inner.zip" in tableNames(tab) }
+        val innerEntry = (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it) }.first { it.name == "inner.zip" }
+        tab.enterVfs(innerEntry)
+        waitFor("inner zip opened") { tab.vfsStack.size == 2 && "x.txt" in tableNames(tab) }
+        Files.writeString(tab.vfsStack[0].vfs.root.resolve(longName), "blocks the outer save")
+        val original = Files.readAllBytes(nestedPak)
+
+        move(leftPanel.getTabAt(0)!!, listOf(left.resolve("fine.txt"), left.resolve("folder")), tab.currentPath)
+
+        waitForFailedSave()
+        settle()
+        assertEquals("fine", read(left.resolve("fine.txt")))
+        assertEquals("inner", read(left.resolve("folder").resolve("inner.txt")))
+        assertEquals(original.toList(), Files.readAllBytes(nestedPak).toList())
+    }
+
+    fun testSourcesInsideAnotherArchiveAreRemovedFromItAfterTheMove() {
+        val sourceZip = left.resolve("source.zip")
+        Files.write(sourceZip, zipBytes("moved.txt" to "moved", "stays.txt" to "stays"))
+        leftPanel.openArchiveEntryInNewTab(sourceZip, "moved.txt", false)
+        val zipTab = leftPanel.getActiveTab()!!
+        waitFor("zip opened") { zipTab.currentVfs?.owns(zipTab.currentPath) == true && "moved.txt" in tableNames(zipTab) }
+        rightPanel.openArchiveEntryInNewTab(pakPath, "existing.txt", false)
+        val pakTab = rightPanel.getActiveTab()!!
+        waitFor("pak opened") { pakTab.currentVfs?.owns(pakTab.currentPath) == true && "existing.txt" in tableNames(pakTab) }
+        val before = Files.size(pakPath)
+
+        move(zipTab, listOf(zipTab.currentPath.resolve("moved.txt")), pakTab.currentPath)
+
+        waitFor("the pak to grow") { Files.size(pakPath) > before }
+        waitFor("the entry to leave the zip") {
+            runCatching {
+                java.util.zip.ZipFile(sourceZip.toFile()).use { zip -> zip.entries().asSequence().map { it.name }.toList() }
+            }.getOrNull() == listOf("stays.txt")
+        }
     }
 }

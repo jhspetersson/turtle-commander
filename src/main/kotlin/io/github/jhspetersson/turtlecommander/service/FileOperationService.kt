@@ -644,6 +644,7 @@ class FileOperationService(
         onOverwriteConfirm: suspend (path: Path) -> OverwriteResponse,
         onError: suspend (path: Path, error: Exception) -> Unit,
         isCancelled: () -> Boolean,
+        keptSources: KeptSources? = null,
     ): Unit = withContext(Dispatchers.IO) {
         var movedCount = 0
         val holder = PolicyHolder(initialPolicy)
@@ -657,6 +658,7 @@ class FileOperationService(
                 onError(source, IOException("Cannot move \"${source.name}\" into itself"))
                 continue@loop
             }
+            val kept = keptSources?.takeIf { it.keeps(source) }
             try {
                 // A symlink to a directory must be moved as the link node itself —
                 // isDirectory() follows the link, and recursing through it would move the
@@ -667,12 +669,12 @@ class FileOperationService(
                     // honours the overwrite policy.
                     val (newCount, cancelled) = moveDirectoryWithProgress(
                         source, target, movedCount, holder,
-                        onProgress, onOverwriteConfirm, onError, isCancelled,
+                        onProgress, onOverwriteConfirm, onError, isCancelled, kept,
                     )
                     movedCount = newCount
                     if (cancelled) break@loop
                 } else {
-                    when (val action = moveFileWithOverwrite(source, target, holder, onOverwriteConfirm)) {
+                    when (val action = moveFileWithOverwrite(source, target, holder, onOverwriteConfirm, kept)) {
                         TargetAction.OVERWRITE -> {
                             movedCount++
                             onProgress(movedCount, source.name)
@@ -700,18 +702,42 @@ class FileOperationService(
         target: Path,
         holder: PolicyHolder,
         onOverwriteConfirm: suspend (Path) -> OverwriteResponse,
+        kept: KeptSources? = null,
     ): TargetAction {
         if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-            crossFileSystemMove(source, target)
+            if (kept != null) copyKeepingSource(source, target, replaceExisting = false, kept) else crossFileSystemMove(source, target)
             return TargetAction.OVERWRITE
         }
         return when (val action = resolveOverwriteAction(source, target, holder, onOverwriteConfirm)) {
             TargetAction.OVERWRITE -> {
-                crossFileSystemMove(source, target, StandardCopyOption.REPLACE_EXISTING)
+                if (kept != null) {
+                    copyKeepingSource(source, target, replaceExisting = true, kept)
+                } else {
+                    crossFileSystemMove(source, target, StandardCopyOption.REPLACE_EXISTING)
+                }
                 action
             }
             TargetAction.SKIP, TargetAction.CANCEL -> action
         }
+    }
+
+    private fun copyKeepingSource(source: Path, target: Path, replaceExisting: Boolean, kept: KeptSources) {
+        val attrs = Files.readAttributes(source, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        if (attrs.isDirectory && attrs.isOther) {
+            throw IOException("\"${source.name}\" is a junction and cannot be moved into an archive; copy it instead")
+        }
+        if (attrs.isSymbolicLink && source.fileSystem.provider() != target.fileSystem.provider()) {
+            throw IOException("\"${source.name}\" is a symbolic link, and links cannot be stored there")
+        }
+        OpenVfsRegistry.materializeIfNeeded(source)
+        val backup = if (replaceExisting) kept.backUp(target) else null
+        try {
+            copyPreservingAttributes(source, target, replaceExisting, nofollow = attrs.isSymbolicLink)
+        } catch (e: Exception) {
+            kept.discard(backup)
+            throw e
+        }
+        kept.copied(source, target, replaceExisting, backup)
     }
 
     private data class MoveDirResult(val movedCount: Int, val cancelled: Boolean, val leftBehind: Boolean)
@@ -725,11 +751,12 @@ class FileOperationService(
         onOverwriteConfirm: suspend (Path) -> OverwriteResponse,
         onError: suspend (Path, Exception) -> Unit,
         isCancelled: () -> Boolean,
+        kept: KeptSources? = null,
     ): MoveDirResult {
         var movedCount = startCount
         var leftBehind = false
 
-        if (renameDirectoryInPlace(source, target)) {
+        if (kept == null && renameDirectoryInPlace(source, target)) {
             movedCount++
             onProgress(movedCount, source.name)
             return MoveDirResult(movedCount, cancelled = false, leftBehind = false)
@@ -740,6 +767,7 @@ class FileOperationService(
             val alreadyExists = Files.isDirectory(target)
             Files.createDirectories(target)
             if (!alreadyExists) {
+                kept?.created(target)
                 movedCount++
                 onProgress(movedCount, source.name)
             }
@@ -759,14 +787,14 @@ class FileOperationService(
                     if (isTraversableDirectory(entry)) {
                         val sub = moveDirectoryWithProgress(
                             entry, entryTarget, movedCount, holder,
-                            onProgress, onOverwriteConfirm, onError, isCancelled,
+                            onProgress, onOverwriteConfirm, onError, isCancelled, kept,
                         )
                         movedCount = sub.movedCount
                         if (sub.leftBehind) leftBehind = true
                         if (sub.cancelled) return MoveDirResult(movedCount, cancelled = true, leftBehind = true)
                     } else {
                         try {
-                            when (moveFileWithOverwrite(entry, entryTarget, holder, onOverwriteConfirm)) {
+                            when (moveFileWithOverwrite(entry, entryTarget, holder, onOverwriteConfirm, kept)) {
                                 TargetAction.OVERWRITE -> {
                                     movedCount++
                                     onProgress(movedCount, entry.name)
@@ -786,6 +814,11 @@ class FileOperationService(
             thisLogger().warn("Failed to list directory $source: ${e.message}")
             onError(source, e)
             return MoveDirResult(movedCount, cancelled = false, leftBehind = true)
+        }
+
+        if (kept != null) {
+            kept.emptied(source)
+            return MoveDirResult(movedCount, cancelled = false, leftBehind = leftBehind)
         }
 
         try {
