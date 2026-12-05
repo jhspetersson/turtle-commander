@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- A nested archive can be saved again after a failed save, and one deleted from its parent archive is not put back
 - Packing no longer includes the archive's own temporary files
 - Splitting a file no longer touches unrelated ".part" or ".tc-old" files, and a late cancel keeps the older parts
 - Undoing a multi-rename no longer deletes a file that replaced a folder the rename created

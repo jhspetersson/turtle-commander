@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.io.IOException
@@ -35,20 +36,31 @@ class VfsStackEntry(
 
     private var syncedContent: ByteArray? = tempFile?.let { contentDigest(it.toPath()) }
 
+    private var offeredContent: ByteArray? = null
+
     internal fun markWrittenBack() {
         writtenBackSignature = tempFile?.let { fileSignature(it.toPath()) }
         syncedContent = tempFile?.let { contentDigest(it.toPath()) }
+        offeredContent = null
     }
+
+    internal fun markOfferedToParent() {
+        offeredContent = tempFile?.let { contentDigest(it.toPath()) }
+    }
+
+    internal fun parentCopyDeleted(): Boolean =
+        runCatching { Files.notExists(parentPath, LinkOption.NOFOLLOW_LINKS) }.getOrDefault(false)
 
     internal fun parentCopyChangedElsewhere(): Boolean {
         val synced = syncedContent ?: return false
         OpenVfsRegistry.materializeIfNeeded(parentPath)
         val current = contentDigest(parentPath) ?: return false
-        return !current.contentEquals(synced)
+        return !current.contentEquals(synced) && offeredContent?.contentEquals(current) != true
     }
 
     internal fun takeParentCopy(): Boolean {
         val temp = tempFile?.toPath() ?: return false
+        if (parentCopyDeleted()) return false
         if (tempFileChangedSinceWriteBack() || !parentCopyChangedElsewhere()) return false
         Files.copy(parentPath, temp, StandardCopyOption.REPLACE_EXISTING)
         markWrittenBack()
@@ -83,6 +95,12 @@ fun writeBackNestedStack(stack: List<VfsStackEntry>) {
         val entry = stack[i]
         if (entry.tempFile == null || i == 0 || !entry.tempFileChangedSinceWriteBack()) continue
         val parentEntry = stack[i - 1]
+        if (entry.parentCopyDeleted()) {
+            throw IOException(
+                "\"${entry.parentPath.fileName}\" was deleted from \"${parentEntry.vfs.archivePath.fileName}\" " +
+                    "after it was opened here; copy its files elsewhere to keep them",
+            )
+        }
         if (entry.parentCopyChangedElsewhere()) {
             throw IOException(
                 "\"${entry.parentPath.fileName}\" was changed from another tab after it was opened here; " +
@@ -90,6 +108,7 @@ fun writeBackNestedStack(stack: List<VfsStackEntry>) {
             )
         }
         Files.copy(entry.tempFile.toPath(), entry.parentPath, StandardCopyOption.REPLACE_EXISTING)
+        entry.markOfferedToParent()
         val relPath = vfsRelativePath(parentEntry.vfs.root, entry.parentPath)
         parentEntry.vfs.flush()
         entry.parentPath = if (relPath.isEmpty()) parentEntry.vfs.root else parentEntry.vfs.root.resolve(relPath)

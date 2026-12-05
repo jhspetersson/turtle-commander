@@ -91,4 +91,77 @@ class NestedWriteBackConflictTest {
 
         assertEquals(setOf("x.txt", "a.txt", "b.txt"), innerNamesOnDisk())
     }
+
+    private class FailingOnceVfs(
+        private val delegate: VirtualFileSystem,
+        private val beforeFailing: () -> Unit = {},
+    ) : VirtualFileSystem by delegate {
+        var failed = false
+
+        override fun flush() {
+            if (!failed) {
+                failed = true
+                beforeFailing()
+                throw IOException("disk full")
+            }
+            delegate.flush()
+        }
+    }
+
+    private fun changeInner(stack: List<VfsStackEntry>, name: String) {
+        val inner = stack.last()
+        Files.writeString(inner.vfs.root.resolve(name), name)
+        inner.vfs.flush()
+    }
+
+    @Test
+    fun `a save that failed in the outer archive can be tried again`() {
+        val opened = openInner("first")
+        val stack = listOf(VfsStackEntry(FailingOnceVfs(outerVfs), outer), opened.last())
+        changeInner(stack, "a.txt")
+
+        assertThrows(IOException::class.java) { writeBackNestedStack(stack) }
+        writeBackNestedStack(stack)
+
+        assertEquals(setOf("x.txt", "a.txt"), innerNamesOnDisk())
+    }
+
+    @Test
+    fun `a failed save that lost the copy in the outer archive can be tried again`() {
+        val opened = openInner("first")
+        val original = Files.readAllBytes(outerVfs.root.resolve("inner.zip"))
+        val failing = FailingOnceVfs(outerVfs) { Files.write(outerVfs.root.resolve("inner.zip"), original) }
+        val stack = listOf(VfsStackEntry(failing, outer), opened.last())
+        changeInner(stack, "a.txt")
+
+        assertThrows(IOException::class.java) { writeBackNestedStack(stack) }
+        writeBackNestedStack(stack)
+
+        assertEquals(setOf("x.txt", "a.txt"), innerNamesOnDisk())
+    }
+
+    @Test
+    fun `an archive deleted from its parent is not put back by a save`() {
+        val stack = openInner("first")
+        Files.delete(outerVfs.root.resolve("inner.zip"))
+        outerVfs.flush()
+        stack.last().parentPath = outerVfs.root.resolve("inner.zip")
+        changeInner(stack, "a.txt")
+
+        val failure = assertThrows(IOException::class.java) { writeBackNestedStack(stack) }
+
+        assertEquals(true, failure.message?.contains("deleted"))
+        outerVfs.flush()
+        assertEquals(null, ZipFile(outer.toFile()).use { it.getEntry("inner.zip") })
+    }
+
+    @Test
+    fun `a copy does not take over an archive deleted from its parent`() {
+        val stack = openInner("first")
+        Files.delete(outerVfs.root.resolve("inner.zip"))
+        outerVfs.flush()
+        stack.last().parentPath = outerVfs.root.resolve("inner.zip")
+
+        assertEquals(false, stack.last().takeParentCopy())
+    }
 }
