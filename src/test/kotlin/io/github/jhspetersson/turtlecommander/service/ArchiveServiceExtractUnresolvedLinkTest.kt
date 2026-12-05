@@ -134,4 +134,47 @@ class ArchiveServiceExtractUnresolvedLinkTest {
         assertEquals("mine", Files.readString(existing))
         assertEquals(emptyList<Pair<Path, Exception>>(), errors)
     }
+
+    @Test
+    fun `cancel at an overwrite question also stops the links`() {
+        Files.writeString(Files.createDirectories(destination.resolve("etc")).resolve("real.txt"), "mine")
+
+        runBlocking {
+            ArchiveService().extractArchiveWithProgress(
+                archivePath = tar(),
+                destination = destination,
+                initialPolicy = OverwritePolicy.ASK,
+                onProgress = { _, _ -> },
+                onOverwriteConfirm = { OverwriteResponse.CANCEL },
+                onError = { path, e -> errors.add(path to e) },
+                isCancelled = { false },
+            )
+        }
+
+        assertEquals("mine", Files.readString(destination.resolve("etc").resolve("real.txt")))
+        assertTrue(!Files.exists(destination.resolve("etc").resolve("up"), LinkOption.NOFOLLOW_LINKS))
+        assertEquals(emptyList<Pair<Path, Exception>>(), errors)
+    }
+
+    @Test
+    fun `overwrite if older leaves an existing file where a link would go`() {
+        val existing = Files.createDirectories(destination.resolve("etc")).resolve("up")
+        Files.writeString(existing, "mine")
+
+        runBlocking {
+            ArchiveService().extractArchiveWithProgress(
+                archivePath = tar(),
+                destination = destination,
+                initialPolicy = OverwritePolicy.IF_OLDER,
+                onProgress = { _, _ -> },
+                onOverwriteConfirm = { OverwriteResponse.OVERWRITE_ALL_IF_OLDER },
+                onError = { path, e -> errors.add(path to e) },
+                isCancelled = { false },
+            )
+        }
+
+        assertTrue(Files.isRegularFile(existing, LinkOption.NOFOLLOW_LINKS))
+        assertEquals("mine", Files.readString(existing))
+        assertEquals(emptyList<Pair<Path, Exception>>(), errors)
+    }
 }

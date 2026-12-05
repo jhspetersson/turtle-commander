@@ -345,6 +345,7 @@ class ArchiveService {
     ): Unit = withContext(Dispatchers.IO) {
         var extractedCount = 0
         var policy = initialPolicy
+        var stopped = false
 
         try {
             VirtualFileSystemRegistry.create(archivePath, openProgress).use { vfs ->
@@ -392,7 +393,10 @@ class ArchiveService {
                                     ExtractAction.OVERWRITE ->
                                         copyExtracted(sourcePath, targetFile, replaceExisting = true)
                                     ExtractAction.SKIP -> { /* nothing */ }
-                                    ExtractAction.CANCEL -> break@loop
+                                    ExtractAction.CANCEL -> {
+                                        stopped = true
+                                        break@loop
+                                    }
                                 }
                             } else {
                                 copyExtracted(sourcePath, targetFile, replaceExisting = false)
@@ -405,13 +409,13 @@ class ArchiveService {
                     onProgress(extractedCount, relativePath)
                 }
                 links@ for ((relativePath, linkTarget) in unresolvedLinks) {
-                    if (isCancelled()) break
+                    if (stopped || isCancelled()) break
                     val targetLink = destination.resolve(relativePath)
                     try {
                         targetLink.parent?.let { Files.createDirectories(it) }
                         val exists = Files.exists(targetLink, LinkOption.NOFOLLOW_LINKS)
                         val action = if (exists) {
-                            resolveExtractAction(root.resolve(relativePath), targetLink, policy, onOverwriteConfirm) { policy = it }
+                            resolveExtractAction(null, targetLink, policy, onOverwriteConfirm) { policy = it }
                         } else {
                             ExtractAction.OVERWRITE
                         }
@@ -474,7 +478,7 @@ class ArchiveService {
      * decision logic is duplicated rather than dragged through another dependency.
      */
     private suspend fun resolveExtractAction(
-        source: Path,
+        source: Path?,
         target: Path,
         policy: OverwritePolicy,
         onOverwriteConfirm: suspend (Path) -> OverwriteResponse,
@@ -500,7 +504,8 @@ class ArchiveService {
         }
     }
 
-    private fun ifOlder(source: Path, target: Path): ExtractAction {
+    private fun ifOlder(source: Path?, target: Path): ExtractAction {
+        if (source == null) return ExtractAction.SKIP
         val sourceNewer = try {
             Files.getLastModifiedTime(source) > Files.getLastModifiedTime(target)
         } catch (_: Exception) {
