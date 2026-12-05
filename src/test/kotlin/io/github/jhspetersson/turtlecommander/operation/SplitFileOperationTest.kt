@@ -475,4 +475,57 @@ class SplitFileOperationTest {
         assertEquals(listOf("$name.001", "$name.002", "$name.crc"), names)
         assertEquals("keep", Files.readString(blocker.resolve("keep.txt")))
     }
+
+    @Test
+    fun `a split leaves files that happen to carry its staging names alone`() {
+        val source = createTempFile(ByteArray(250) { it.toByte() })
+        val targetDir = createTempDir()
+        val name = source.fileName.toString()
+        Files.writeString(targetDir.resolve("$name.001"), "old chunk one")
+        Files.writeString(targetDir.resolve("$name.crc"), "filename=$name\nsize=13\ncrc32=DEADBEEF\nparts=1\n")
+        Files.writeString(targetDir.resolve("$name.001.tc-old"), "a backup of mine")
+        Files.writeString(targetDir.resolve("$name.crc.tc-old"), "another backup")
+        Files.writeString(targetDir.resolve("$name.002.part"), "a download in progress")
+
+        SplitFileOperation.split(source, targetDir, 100, { _, _, _, _ -> }, { false })
+
+        assertEquals("a backup of mine", Files.readString(targetDir.resolve("$name.001.tc-old")))
+        assertEquals("another backup", Files.readString(targetDir.resolve("$name.crc.tc-old")))
+        assertEquals("a download in progress", Files.readString(targetDir.resolve("$name.002.part")))
+        val names = Files.list(targetDir).use { s -> s.map { it.fileName.toString() }.sorted().toList() }
+        assertEquals(
+            listOf("$name.001", "$name.001.tc-old", "$name.002", "$name.002.part", "$name.003", "$name.crc", "$name.crc.tc-old"),
+            names,
+        )
+    }
+
+    @Test
+    fun `a canceled split leaves a file that happens to carry a staging name alone`() {
+        val source = createTempFile(ByteArray(10000) { it.toByte() })
+        val targetDir = createTempDir()
+        val name = source.fileName.toString()
+        Files.writeString(targetDir.resolve("$name.001.part"), "a download in progress")
+        var chunksSeen = 0
+
+        SplitFileOperation.split(source, targetDir, 100, { chunkIndex, _, _, _ -> chunksSeen = chunkIndex }, { chunksSeen >= 3 })
+
+        assertEquals("a download in progress", Files.readString(targetDir.resolve("$name.001.part")))
+        assertEquals(1L, Files.list(targetDir).use { it.count() })
+    }
+
+    @Test
+    fun `a split canceled after the last byte was written publishes nothing`() {
+        val source = createTempFile(ByteArray(250) { it.toByte() })
+        val targetDir = createTempDir()
+        val name = source.fileName.toString()
+        val old1 = "old chunk one".toByteArray()
+        Files.write(targetDir.resolve("$name.001"), old1)
+        var done = false
+
+        val written = SplitFileOperation.split(source, targetDir, 100, { _, _, bytes, total -> done = bytes == total }, { done })
+
+        assertEquals(0, written)
+        assertArrayEquals(old1, Files.readAllBytes(targetDir.resolve("$name.001")))
+        assertEquals(1L, Files.list(targetDir).use { it.count() })
+    }
 }

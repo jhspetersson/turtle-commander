@@ -9,6 +9,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.util.zip.CRC32
 
 object SplitFileOperation {
@@ -35,6 +36,7 @@ object SplitFileOperation {
         var chunkIndex = 0
         val pendingChunks = mutableListOf<Pair<Path, Path>>()
         var cancelled = false
+        val token = stagingToken()
 
         try {
             OpenVfsRegistry.materializeIfNeeded(sourceFile)
@@ -42,8 +44,7 @@ object SplitFileOperation {
                 if (fileSize == 0L) {
                     // Create a single empty chunk file for zero-byte files
                     val chunkPath = chunkPath(targetDirectory, fileName, 1, extensionWidth)
-                    val tempPath = tempPath(chunkPath)
-                    deleteIfExistsClearingReadOnly(tempPath)
+                    val tempPath = tempPath(chunkPath, token)
                     Files.createFile(tempPath)
                     pendingChunks.add(tempPath to chunkPath)
                     onProgress(1, 1, 0L, 0L)
@@ -53,11 +54,11 @@ object SplitFileOperation {
 
                     chunkIndex++
                     val chunkPath = chunkPath(targetDirectory, fileName, chunkIndex, extensionWidth)
-                    val tempPath = tempPath(chunkPath)
+                    val tempPath = tempPath(chunkPath, token)
                     var chunkBytesWritten = 0L
+                    val chunkOutput = Files.newOutputStream(tempPath, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
                     pendingChunks.add(tempPath to chunkPath)
 
-                    val chunkOutput = withReadOnlyCleared(tempPath) { Files.newOutputStream(tempPath) }
                     BufferedOutputStream(chunkOutput, BUFFER_SIZE).use { output ->
                         val buffer = ByteArray(BUFFER_SIZE)
                         while (chunkBytesWritten < chunkSize && totalBytesRead < fileSize) {
@@ -82,7 +83,7 @@ object SplitFileOperation {
                 }
             }
 
-            if (cancelled) {
+            if (cancelled || isCancelled()) {
                 deleteTempFiles(pendingChunks)
                 return 0
             }
@@ -91,7 +92,7 @@ object SplitFileOperation {
             throw e
         }
 
-        publish(targetDirectory, fileName, pendingChunks, fileSize, crc32.value)
+        publish(targetDirectory, fileName, pendingChunks, fileSize, crc32.value, token)
         return pendingChunks.size
     }
 
@@ -101,14 +102,14 @@ object SplitFileOperation {
         pendingChunks: List<Pair<Path, Path>>,
         fileSize: Long,
         crc32Value: Long,
+        token: String,
     ) {
         val setAside = mutableListOf<Pair<Path, Path>>()
         val published = mutableListOf<Path>()
         try {
             for (old in existingChunkFiles(targetDirectory, fileName)) {
                 if (!Files.isRegularFile(old, LinkOption.NOFOLLOW_LINKS)) continue
-                val aside = old.resolveSibling(old.fileName.toString() + OLD_SUFFIX)
-                deleteIfExistsClearingReadOnly(aside)
+                val aside = old.resolveSibling(old.fileName.toString() + "." + token + OLD_SUFFIX)
                 Files.move(old, aside)
                 setAside.add(old to aside)
             }
@@ -182,7 +183,10 @@ object SplitFileOperation {
         return targetDirectory.resolve("$fileName.$ext")
     }
 
-    private fun tempPath(chunkPath: Path): Path = chunkPath.resolveSibling(chunkPath.fileName.toString() + TEMP_SUFFIX)
+    private fun tempPath(chunkPath: Path, token: String): Path =
+        chunkPath.resolveSibling(chunkPath.fileName.toString() + "." + token + TEMP_SUFFIX)
+
+    private fun stagingToken(): String = java.util.UUID.randomUUID().toString().take(8)
 
     private fun deleteTempFiles(pendingChunks: List<Pair<Path, Path>>) {
         for ((tempPath, _) in pendingChunks) {
