@@ -661,6 +661,14 @@ internal fun FileTab.performCombineFiles() {
         val chunkFiles = withContext(Dispatchers.IO) {
             CombineFilesOperation.findChunkFiles(directory, crcInfo?.filename ?: baseFileName)
         }
+        val missingPart = withContext(Dispatchers.IO) {
+            val recordedParts = if (hasCrc) SplitFileOperation.readRecordedParts(crcFile) else null
+            runCatching { CombineFilesOperation.missingPart(directory, targetFileName, chunkFiles, recordedParts) }.getOrNull()
+        }
+        if (missingPart != null) {
+            fileErrorNotification("Cannot combine $targetFileName: the part \"$missingPart\" is missing")
+            return@launch
+        }
         if (chunkFiles.isEmpty()) {
             fileErrorNotification("No chunk files found for $baseFileName")
             return@launch

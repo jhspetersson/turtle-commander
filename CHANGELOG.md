@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Combine refuses a set with a missing part instead of joining only the parts before the gap
 - A symbolic link to a folder that is copied before the folder stays a folder link on Windows
 
 ## [0.7.133] - 2026-12-05

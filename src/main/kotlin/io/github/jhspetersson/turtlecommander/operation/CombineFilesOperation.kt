@@ -69,6 +69,25 @@ object CombineFilesOperation {
         return chunks
     }
 
+    fun missingPart(directory: Path, baseFileName: String, chunks: List<Path>, recordedParts: Int?): String? {
+        val width = chunks.firstOrNull()?.fileName?.toString()?.substringAfterLast('.')?.length
+        val next = chunks.size + 1
+        if (recordedParts != null && chunks.size < recordedParts) {
+            return baseFileName + "." + next.toString().padStart(width ?: 3, '0')
+        }
+        val laterWidth = Files.newDirectoryStream(directory, "$baseFileName.*").use { stream ->
+            stream.mapNotNull { path ->
+                val name = path.fileName.toString()
+                if (!name.startsWith("$baseFileName.")) return@mapNotNull null
+                val number = name.substring(baseFileName.length + 1)
+                val isLaterPart = number.length in 3..6 && number.all { it.isDigit() } &&
+                    (width == null || number.length == width) && number.toInt() > chunks.size
+                number.length.takeIf { isLaterPart }
+            }.minOrNull()
+        } ?: return null
+        return baseFileName + "." + next.toString().padStart(laterWidth, '0')
+    }
+
     private fun findChunkFile(directory: Path, baseFileName: String, index: Int): Path? {
         for (width in 3..6) {
             val ext = index.toString().padStart(width, '0')

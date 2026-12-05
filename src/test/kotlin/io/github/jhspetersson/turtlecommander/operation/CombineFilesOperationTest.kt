@@ -395,4 +395,43 @@ class CombineFilesOperationTest {
         assertArrayEquals(byteArrayOf(1, 2, 3), Files.readAllBytes(target))
         assertEquals(2, Files.list(dir).use { it.count() })
     }
+
+    private fun chunkDir(vararg names: String): Path {
+        val dir = createTempDir()
+        names.forEach { Files.writeString(dir.resolve(it), it) }
+        return dir
+    }
+
+    @Test
+    fun `a part missing before a later one is named`() {
+        val dir = chunkDir("demo.001", "demo.003")
+        val chunks = CombineFilesOperation.findChunkFiles(dir, "demo")
+
+        assertEquals("demo.002", CombineFilesOperation.missingPart(dir, "demo", chunks, recordedParts = null))
+    }
+
+    @Test
+    fun `a missing first part is named`() {
+        val dir = chunkDir("demo.002", "demo.003")
+        val chunks = CombineFilesOperation.findChunkFiles(dir, "demo")
+
+        assertEquals("demo.001", CombineFilesOperation.missingPart(dir, "demo", chunks, recordedParts = null))
+    }
+
+    @Test
+    fun `a set shorter than its checksum file records is missing its next part`() {
+        val dir = chunkDir("demo.001", "demo.002")
+        val chunks = CombineFilesOperation.findChunkFiles(dir, "demo")
+
+        assertEquals("demo.003", CombineFilesOperation.missingPart(dir, "demo", chunks, recordedParts = 3))
+    }
+
+    @Test
+    fun `a complete set with an unrelated numbered neighbor misses nothing`() {
+        val dir = chunkDir("report.001", "report.002", "report.2024", "report.crc", "reporting.004")
+        val chunks = CombineFilesOperation.findChunkFiles(dir, "report")
+
+        assertEquals(null, CombineFilesOperation.missingPart(dir, "report", chunks, recordedParts = 2))
+        assertEquals(null, CombineFilesOperation.missingPart(dir, "report", chunks, recordedParts = null))
+    }
 }
