@@ -151,4 +151,74 @@ class KeptSourcesTest {
         }
         assertEquals("incoming", Files.readString(incoming))
     }
+
+    @Test
+    fun `sources whose names differ only by case do not both go when the archive folder ignores case`() {
+        Files.writeString(archiveRoot.resolve("probe"), "p")
+        org.junit.Assume.assumeTrue(Files.exists(archiveRoot.resolve("PROBE")))
+        Files.delete(archiveRoot.resolve("probe"))
+        val first = Files.writeString(Files.createDirectories(sources.resolve("a")).resolve("item.txt"), "first")
+        val second = Files.writeString(Files.createDirectories(sources.resolve("b")).resolve("ITEM.txt"), "second")
+        val kept = KeptSources(FolderVfs(archiveRoot, storesEmptyDirectories = true))
+        copyIn(kept, first, archiveRoot.resolve("item.txt"))
+        copyIn(kept, second, archiveRoot.resolve("ITEM.txt"), replaced = true)
+
+        val left = kept.removeSources()
+
+        assertEquals("first", Files.readString(first))
+        assertFalse(Files.exists(second))
+        assertEquals(listOf(first), left.map { it.first })
+    }
+
+    @Test
+    fun `a failed move of two names that differ only by case leaves nothing behind`() {
+        Files.writeString(archiveRoot.resolve("probe"), "p")
+        org.junit.Assume.assumeTrue(Files.exists(archiveRoot.resolve("PROBE")))
+        Files.delete(archiveRoot.resolve("probe"))
+        val first = Files.writeString(Files.createDirectories(sources.resolve("a")).resolve("item.txt"), "first")
+        val second = Files.writeString(Files.createDirectories(sources.resolve("b")).resolve("ITEM.txt"), "second")
+        val kept = KeptSources(FolderVfs(archiveRoot, storesEmptyDirectories = true))
+        copyIn(kept, first, archiveRoot.resolve("item.txt"))
+        copyIn(kept, second, archiveRoot.resolve("ITEM.txt"), replaced = true)
+
+        kept.removeCopies()
+
+        assertEquals(0L, Files.list(archiveRoot).use { it.count() })
+    }
+
+    @Test
+    fun `a source edited without a change of size or time stays`() {
+        val edited = Files.writeString(sources.resolve("edited.txt"), "before")
+        val kept = KeptSources(FolderVfs(archiveRoot, storesEmptyDirectories = true))
+        copyIn(kept, edited, archiveRoot.resolve("edited.txt"))
+        val stamp = Files.getLastModifiedTime(edited)
+        Files.writeString(edited, "AFTER!")
+        Files.setLastModifiedTime(edited, stamp)
+
+        val left = kept.removeSources()
+
+        assertEquals("AFTER!", Files.readString(edited))
+        assertEquals(listOf(edited), left.map { it.first })
+    }
+
+    @Test
+    fun `a link replaced by a moved file is back after a failed save`() {
+        Files.writeString(archiveRoot.resolve("real.txt"), "real")
+        val link = archiveRoot.resolve("link.txt")
+        val created = runCatching { Files.createSymbolicLink(link, Path.of("real.txt")) }
+        org.junit.Assume.assumeTrue(created.isSuccess)
+        val incoming = Files.writeString(sources.resolve("link.txt"), "incoming")
+        val kept = KeptSources(FolderVfs(archiveRoot, storesEmptyDirectories = true))
+        val backup = kept.backUp(link)
+        val before = attrs(incoming)
+        Files.delete(link)
+        Files.copy(incoming, link)
+        kept.copied(incoming, link, true, backup, before)
+
+        kept.removeCopies()
+
+        assertTrue(Files.isSymbolicLink(link))
+        assertEquals("real.txt", Files.readSymbolicLink(link).toString())
+        assertEquals("incoming", Files.readString(incoming))
+    }
 }

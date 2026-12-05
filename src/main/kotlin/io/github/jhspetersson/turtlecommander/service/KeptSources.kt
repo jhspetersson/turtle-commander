@@ -17,6 +17,7 @@ class KeptSources(private val archive: VirtualFileSystem) {
     private class Copied(
         val source: Path,
         val target: String,
+        val entry: String,
         val replacedAnEntry: Boolean,
         val backup: Path?,
         val size: Long,
@@ -26,10 +27,19 @@ class KeptSources(private val archive: VirtualFileSystem) {
     private class Emptied(val source: Path, val target: String)
 
     private val files = mutableListOf<Copied>()
+    private val filesByFoldedName = HashMap<String, MutableList<Copied>>()
     private val emptiedDirectories = mutableListOf<Emptied>()
     private val createdDirectories = mutableListOf<String>()
 
     private fun nameOf(target: Path): String = archive.root.relativize(target).toString()
+
+    private fun entryOf(target: Path): String {
+        val name = nameOf(target)
+        val sameFile = filesByFoldedName[name.lowercase()].orEmpty().firstOrNull { earlier ->
+            earlier.target != name && runCatching { Files.isSameFile(inArchive(earlier.target), target) }.getOrDefault(false)
+        }
+        return sameFile?.entry ?: name
+    }
 
     private fun inArchive(name: String): Path = if (name.isEmpty()) archive.root else archive.root.resolve(name)
 
@@ -38,6 +48,12 @@ class KeptSources(private val archive: VirtualFileSystem) {
     fun keeps(source: Path): Boolean = runCatching { !archive.owns(source) }.getOrDefault(true)
 
     fun backUp(target: Path): Path? {
+        if (Files.isSymbolicLink(target)) {
+            val backup = Files.createTempFile("turtle-replaced-", ".tmp")
+            Files.delete(backup)
+            Files.createSymbolicLink(backup, Files.readSymbolicLink(target))
+            return backup
+        }
         if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) return null
         OpenVfsRegistry.materializeIfNeeded(target)
         val backup = Files.createTempFile("turtle-replaced-", ".tmp")
@@ -51,7 +67,10 @@ class KeptSources(private val archive: VirtualFileSystem) {
     }
 
     fun copied(source: Path, target: Path, replacedAnEntry: Boolean, backup: Path?, sourceBefore: BasicFileAttributes) {
-        files.add(Copied(source, nameOf(target), replacedAnEntry, backup, sourceBefore.size(), sourceBefore.lastModifiedTime()))
+        val name = nameOf(target)
+        val file = Copied(source, name, entryOf(target), replacedAnEntry, backup, sourceBefore.size(), sourceBefore.lastModifiedTime())
+        files.add(file)
+        filesByFoldedName.getOrPut(name.lowercase()) { mutableListOf() }.add(file)
     }
 
     fun discard(backup: Path?) {
@@ -69,14 +88,14 @@ class KeptSources(private val archive: VirtualFileSystem) {
     fun removeSources(): List<Pair<Path, Exception>> {
         val left = mutableListOf<Pair<Path, Exception>>()
         val lastCopies = HashMap<String, Copied>()
-        for (file in files) lastCopies[file.target] = file
+        for (file in files) lastCopies[file.entry] = file
         for (file in files) {
             discard(file.backup)
             try {
-                if (lastCopies[file.target] !== file) {
+                if (lastCopies[file.entry] !== file) {
                     throw IOException("another moved file took its name in the archive")
                 }
-                if (changedSinceCopied(file)) {
+                if (changedSinceCopied(file) || differsFromItsCopy(file)) {
                     throw IOException("it changed while the archive was being saved")
                 }
                 deleteIfExistsClearingReadOnly(file.source)
@@ -108,6 +127,13 @@ class KeptSources(private val archive: VirtualFileSystem) {
         return now.size() != file.size || now.lastModifiedTime() != file.modified
     }
 
+    private fun differsFromItsCopy(file: Copied): Boolean {
+        if (!Files.isRegularFile(file.source, LinkOption.NOFOLLOW_LINKS)) return false
+        val copy = inArchive(file.target)
+        if (!Files.isRegularFile(copy, LinkOption.NOFOLLOW_LINKS)) return true
+        return Files.mismatch(file.source, copy) != -1L
+    }
+
     private fun holdsNoFile(directory: Path): Boolean = runCatching {
         Files.walk(directory).use { stream -> stream.noneMatch { !Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) } }
     }.getOrDefault(false)
@@ -118,14 +144,14 @@ class KeptSources(private val archive: VirtualFileSystem) {
 
     fun removeCopies() {
         val firstCopies = LinkedHashMap<String, Copied>()
-        for (file in files) firstCopies.putIfAbsent(file.target, file)
+        for (file in files) firstCopies.putIfAbsent(file.entry, file)
         for (file in firstCopies.values) {
             runCatching {
                 val target = inArchive(file.target)
                 if (!file.replacedAnEntry) {
                     deleteIfExistsClearingReadOnly(target)
                 } else if (file.backup != null) {
-                    copyPreservingAttributes(file.backup, target, replaceExisting = true)
+                    copyPreservingAttributes(file.backup, target, replaceExisting = true, nofollow = Files.isSymbolicLink(file.backup))
                 }
             }
         }
