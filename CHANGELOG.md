@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Packing no longer includes the archive's own temporary files
 - Splitting a file no longer touches unrelated ".part" or ".tc-old" files, and a late cancel keeps the older parts
 - Undoing a multi-rename no longer deletes a file that replaced a folder the rename created
 - A pipe or device entry in a tar or cpio archive that is overwritten with an empty file is saved as a regular file

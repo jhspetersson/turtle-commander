@@ -70,6 +70,7 @@ class ArchiveService {
                 onError(path, error)
             }
             val entryNames = PackEntryNames(sourcePaths)
+            val ownOutput = OwnOutput(archivePath, staged)
             FileSystems.newFileSystem(staged, mapOf("create" to "true", "useTempFile" to "true")).use { zipFs ->
                 fun packDirectory(directory: Path, entryName: String, inside: List<Path>) {
                     var within = inside
@@ -101,6 +102,7 @@ class ArchiveService {
 
                         override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                             if (isCancelled()) return FileVisitResult.TERMINATE
+                            if (ownOutput.contains(file)) return FileVisitResult.CONTINUE
                             try {
                                 if (attrs.isSymbolicLink && Files.isDirectory(file)) {
                                     packDirectory(file, nameOf(file), within)
@@ -168,6 +170,7 @@ class ArchiveService {
                 onError(path, error)
             }
             val entryNames = PackEntryNames(sourcePaths)
+            val ownOutput = OwnOutput(archivePath, staged)
             BufferedOutputStream(Files.newOutputStream(staged)).use { fos ->
                 GZIPOutputStream(fos).use { gzos ->
                     TarOutputStream(gzos).use { tarOs ->
@@ -193,6 +196,7 @@ class ArchiveService {
 
                                     override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                                         if (isCancelled()) return FileVisitResult.TERMINATE
+                                        if (ownOutput.contains(file)) return FileVisitResult.CONTINUE
                                         try {
                                             val relativePath = base.relativize(file).toString().replace("\\", "/")
                                             putTarEntry(tarOs, relativePath, file, attrs)
@@ -268,6 +272,32 @@ class ArchiveService {
             }
             return base
         }
+    }
+
+    private class OwnOutput(private val archivePath: Path, private val staged: Path) {
+        private val directory: Path? = staged.toAbsolutePath().parent?.let { realOrSame(it) }
+        private val spoolsBefore: Set<String> = directory?.let { spoolNames(it) } ?: emptySet()
+
+        fun contains(file: Path): Boolean {
+            val name = file.fileName?.toString() ?: return false
+            if (name.startsWith(SPOOL_PREFIX) && name !in spoolsBefore) {
+                val parent = file.toAbsolutePath().parent ?: return false
+                return file.fileSystem == staged.fileSystem && realOrSame(parent) == directory
+            }
+            return isSame(file, name, staged) || isSame(file, name, archivePath)
+        }
+
+        private fun isSame(file: Path, name: String, own: Path): Boolean =
+            name.equals(own.fileName?.toString(), ignoreCase = true) &&
+                runCatching { Files.isSameFile(file, own) }.getOrDefault(false)
+
+        private fun realOrSame(path: Path): Path = runCatching { path.toRealPath() }.getOrDefault(path)
+
+        private fun spoolNames(directory: Path): Set<String> = runCatching {
+            Files.newDirectoryStream(directory, "$SPOOL_PREFIX*").use { stream ->
+                stream.mapNotNullTo(HashSet()) { it.fileName?.toString() }
+            }
+        }.getOrDefault(emptySet())
     }
 
     private class PackTally(val files: Int, val directories: Int, val failures: Int) {
@@ -434,3 +464,5 @@ class ArchiveService {
         return if (sourceNewer) ExtractAction.OVERWRITE else ExtractAction.SKIP
     }
 }
+
+private const val SPOOL_PREFIX = "zipfstmp"
