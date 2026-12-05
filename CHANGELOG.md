@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.7.133] - 2026-12-05
+
 ### Fixed
 
 - Symbolic links can be copied on Windows with Developer Mode
