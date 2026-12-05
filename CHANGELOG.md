@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Symbolic links can be copied on Windows with Developer Mode
 - Extract creates the tar and cpio symbolic links that point outside the archive, or reports them
 - The thumbnail of an image replaced by an unreadable file is dropped
 - A color rule with an enormous relative date amount no longer matches the wrong files

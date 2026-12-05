@@ -18,6 +18,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.*
 import java.nio.file.Files.walkFileTree
+import java.nio.file.attribute.BasicFileAttributeView
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.DosFileAttributes
 import java.nio.file.attribute.FileTime
@@ -1277,12 +1278,40 @@ internal fun copyPreservingAttributes(source: Path, target: Path, replaceExistin
         if (nofollow) add(LinkOption.NOFOLLOW_LINKS)
     }
     if (!nofollow) refusePipeOrDevice(source)
-    if (replaceExisting) {
+    if (nofollow && recreatesLinks(source, target) && Files.isSymbolicLink(source)) {
+        recreateLink(source, target, replaceExisting)
+    } else if (replaceExisting) {
         withReadOnlyCleared(target) { Files.copy(source, target, *options.toTypedArray()) }
     } else {
         Files.copy(source, target, *options.toTypedArray())
     }
     OpenVfsRegistry.markModified(target)
+}
+
+private fun recreatesLinks(source: Path, target: Path): Boolean {
+    val local = FileSystems.getDefault()
+    return source.fileSystem == local && target.fileSystem == local
+}
+
+private fun recreateLink(source: Path, target: Path, replaceExisting: Boolean) {
+    val linkTarget = Files.readSymbolicLink(source)
+    if (replaceExisting && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+        val staged = target.resolveSibling("${target.fileName}.${java.util.UUID.randomUUID().toString().take(8)}.tc-link")
+        Files.createSymbolicLink(staged, linkTarget)
+        try {
+            withReadOnlyCleared(target) { Files.move(staged, target, StandardCopyOption.REPLACE_EXISTING) }
+        } catch (e: Exception) {
+            runCatching { Files.deleteIfExists(staged) }
+            throw e
+        }
+    } else {
+        Files.createSymbolicLink(target, linkTarget)
+    }
+    runCatching {
+        val times = Files.readAttributes(source, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        Files.getFileAttributeView(target, BasicFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS)
+            .setTimes(times.lastModifiedTime(), times.lastAccessTime(), times.creationTime())
+    }
 }
 
 internal fun targetIsInsideSource(source: Path, target: Path): Boolean =
