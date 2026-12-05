@@ -498,7 +498,7 @@ class FileOperationService(
         var copiedCount = 0
         val holder = PolicyHolder(initialPolicy)
 
-        OpenVfsRegistry.materializeTreesIfNeeded(sources)
+        OpenVfsRegistry.materializeTreesIfNeeded(sources, isCancelled)
 
         loop@ for (source in sources) {
             if (isCancelled()) break
@@ -650,7 +650,7 @@ class FileOperationService(
         var movedCount = 0
         val holder = PolicyHolder(initialPolicy)
 
-        OpenVfsRegistry.materializeTreesIfNeeded(sources)
+        OpenVfsRegistry.materializeTreesIfNeeded(sources, isCancelled)
 
         loop@ for (source in sources) {
             if (isCancelled()) break

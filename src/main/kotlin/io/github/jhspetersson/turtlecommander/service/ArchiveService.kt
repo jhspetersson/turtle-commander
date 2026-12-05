@@ -57,7 +57,8 @@ class ArchiveService {
         isCancelled: () -> Boolean,
     ): Int = withContext(Dispatchers.IO) {
         if (isCancelled()) return@withContext 0
-        OpenVfsRegistry.materializeTreesIfNeeded(sourcePaths)
+        OpenVfsRegistry.materializeTreesIfNeeded(sourcePaths, isCancelled)
+        if (isCancelled()) return@withContext 0
         packStaged(archivePath, isCancelled, onError, keepsOldEntries = appendToExisting) { staged ->
             if (appendToExisting && Files.exists(archivePath)) {
                 Files.copy(archivePath, staged)
@@ -164,7 +165,8 @@ class ArchiveService {
         isCancelled: () -> Boolean,
     ): Int = withContext(Dispatchers.IO) {
         if (isCancelled()) return@withContext 0
-        OpenVfsRegistry.materializeTreesIfNeeded(sourcePaths)
+        OpenVfsRegistry.materializeTreesIfNeeded(sourcePaths, isCancelled)
+        if (isCancelled()) return@withContext 0
         packStaged(archivePath, isCancelled, onError, keepsOldEntries = false) { staged ->
             var successCount = 0
             var directoryCount = 0

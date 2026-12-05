@@ -264,18 +264,22 @@ class TarVirtualFileSystem(
     override val prefersBulkMaterialization: Boolean get() = true
 
     @Synchronized
-    override fun materializeAll(paths: Collection<Path>) {
+    override fun materializeAll(paths: Collection<Path>) = materializeAllUnlessCancelled(paths) { false }
+
+    @Synchronized
+    override fun materializeAllUnlessCancelled(paths: Collection<Path>, isCancelled: () -> Boolean) {
+        if (isCancelled()) return
         val byOrdinal = pendingOrdinals(paths)
         if (byOrdinal.isEmpty()) return
         try {
-            val unreached = streamPending(byOrdinal) { path, tar ->
+            val unreached = streamPending(byOrdinal, isCancelled) { path, tar ->
                 try {
-                    materializeFromCurrentEntry(path, tar)
+                    materializeFromCurrentEntry(path, tar, isCancelled)
                 } catch (e: Exception) {
                     thisLogger().warn("Failed to materialize tar entry $path: ${e.message}")
                 }
             }
-            dropVanished(unreached)
+            if (!isCancelled()) dropVanished(unreached)
         } catch (e: Exception) {
             thisLogger().warn("Bulk tar materialisation failed for $archivePath: ${e.message}")
         }
@@ -304,12 +308,16 @@ class TarVirtualFileSystem(
      * [body]. Returns the entries the stream never reached (the archive shrank underneath
      * us); the caller decides whether to drop their records or abort.
      */
-    private fun streamPending(byOrdinal: MutableMap<Int, Path>, body: (Path, TarArchiveInputStream) -> Unit): List<Path> {
+    private fun streamPending(
+        byOrdinal: MutableMap<Int, Path>,
+        isCancelled: () -> Boolean = { false },
+        body: (Path, TarArchiveInputStream) -> Unit,
+    ): List<Path> {
         inputStreamFactory(archivePath).use { raw ->
             TarArchiveInputStream(raw).use { tar ->
                 var ordinal = -1
                 var entry = tar.nextEntry
-                while (entry != null && byOrdinal.isNotEmpty()) {
+                while (entry != null && byOrdinal.isNotEmpty() && !isCancelled()) {
                     ordinal++
                     byOrdinal.remove(ordinal)?.let { body(it, tar) }
                     entry = tar.nextEntry
@@ -332,7 +340,19 @@ class TarVirtualFileSystem(
      * sibling temp file + atomic move, and stamp the stub's exact mtime so materialisation
      * never flips the dirty-tracking fingerprint.
      */
-    private fun materializeFromCurrentEntry(path: Path, tar: TarArchiveInputStream) {
+    private fun copyUnlessCancelled(input: java.io.InputStream, target: Path, isCancelled: () -> Boolean): Boolean {
+        Files.newOutputStream(target).use { output ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                if (isCancelled()) return false
+                val read = input.read(buffer)
+                if (read < 0) return true
+                output.write(buffer, 0, read)
+            }
+        }
+    }
+
+    private fun materializeFromCurrentEntry(path: Path, tar: TarArchiveInputStream, isCancelled: () -> Boolean = { false }) {
         val pending = pendingEntries[path] ?: return
         val current = runCatching {
             Files.size(path) to Files.getLastModifiedTime(path)
@@ -343,7 +363,7 @@ class TarVirtualFileSystem(
         }
         val tmp = MaterializingTemps.create(path.parent)
         try {
-            Files.copy(tar, tmp, StandardCopyOption.REPLACE_EXISTING)
+            if (!copyUnlessCancelled(tar, tmp, isCancelled)) return
             Files.setLastModifiedTime(tmp, pending.stubMtime)
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } finally {

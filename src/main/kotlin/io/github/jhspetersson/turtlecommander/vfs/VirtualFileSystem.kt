@@ -67,6 +67,17 @@ interface VirtualFileSystem : Closeable {
 
     val prefersBulkMaterialization: Boolean get() = false
 
+    fun materializeAllUnlessCancelled(paths: Collection<Path>, isCancelled: () -> Boolean) {
+        if (prefersBulkMaterialization) {
+            if (!isCancelled()) materializeAll(paths)
+            return
+        }
+        for (path in paths) {
+            if (isCancelled()) return
+            materialize(path)
+        }
+    }
+
     /**
      * Owner / group / permission metadata stored in the archive for the entry at [path], or
      * null when this VFS carries none (the temp-dir copy's own stat is meaningless — extraction
@@ -157,18 +168,20 @@ object OpenVfsRegistry {
     fun materializeTreeIfNeeded(path: Path) = materializeTreesIfNeeded(listOf(path))
 
     /** Bulk form of [materializeIfNeeded]: one [VirtualFileSystem.materializeAll] call per owning VFS. */
-    fun materializeAllIfNeeded(paths: Collection<Path>) {
+    fun materializeAllIfNeeded(paths: Collection<Path>, isCancelled: (() -> Boolean)? = null) {
         if (paths.isEmpty()) return
         val byOwner = LinkedHashMap<VirtualFileSystem, MutableList<Path>>()
         for (path in paths) {
             val owner = instances.firstOrNull { it.owns(path) } ?: continue
             byOwner.getOrPut(owner) { mutableListOf() }.add(path)
         }
-        for ((owner, group) in byOwner) owner.materializeAll(group)
+        for ((owner, group) in byOwner) {
+            if (isCancelled == null) owner.materializeAll(group) else owner.materializeAllUnlessCancelled(group, isCancelled)
+        }
     }
 
     /** Like [materializeAllIfNeeded], but directories contribute every file beneath them. */
-    fun materializeTreesIfNeeded(paths: Collection<Path>) {
+    fun materializeTreesIfNeeded(paths: Collection<Path>, isCancelled: (() -> Boolean)? = null) {
         val files = mutableListOf<Path>()
         for (path in paths) {
             if (instances.none { it.owns(path) }) continue
@@ -183,7 +196,7 @@ object OpenVfsRegistry {
                 files.add(path)
             }
         }
-        materializeAllIfNeeded(files)
+        materializeAllIfNeeded(files, isCancelled)
     }
 }
 
