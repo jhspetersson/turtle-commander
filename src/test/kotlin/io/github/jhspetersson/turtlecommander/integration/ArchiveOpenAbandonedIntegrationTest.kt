@@ -170,6 +170,54 @@ class ArchiveOpenAbandonedIntegrationTest : BasePlatformTestCase() {
         assertEquals(0, SlowProvider.created.single().closes.get())
     }
 
+    private class GatedListingVfs(override val root: Path, override val archivePath: Path, private val slow: Path) : VirtualFileSystem {
+        val listingStarted = CountDownLatch(1)
+        val releaseListing = CountDownLatch(1)
+
+        override suspend fun listFiles(directory: Path): List<FileEntry> {
+            if (directory == slow) {
+                listingStarted.countDown()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { releaseListing.await(30, TimeUnit.SECONDS) }
+            }
+            val stamp = FileTime.fromMillis(0)
+            return listOf(FileEntry("child.txt", directory.resolve("child.txt"), false, 1, stamp, stamp, permissions = ""))
+        }
+
+        override fun isRoot(path: Path): Boolean = path == root
+        override fun getPath(relativePath: String): Path = root.resolve(relativePath.removePrefix("/"))
+        override fun flush() {}
+        override suspend fun renameFile(source: Path, newName: String): Path = source
+        override fun close() {}
+    }
+
+    fun testANavigationStillListingWhenTheNestedArchiveOpensWinsOverIt() {
+        val outerRoot = Files.createDirectories(tempDir.resolve("outer-root"))
+        val slowDir = Files.createDirectories(outerRoot.resolve("slow"))
+        val inner = outerRoot.resolve("inner.turtleslowopen")
+        Files.write(inner, byteArrayOf(1))
+        val outer = GatedListingVfs(outerRoot, tempDir.resolve("outer.tar"), slowDir)
+        tab.vfsStack.add(VfsStackEntry(outer, outer.archivePath))
+        tab.fileOps.launch { tab.navigateTo(outerRoot, requestFocus = false) }
+        waitFor("inside the outer archive") { tab.currentPath == outerRoot }
+
+        try {
+            tab.enterVfs(entryFor(inner))
+            assertTrue(SlowProvider.started.await(10, TimeUnit.SECONDS))
+            tab.fileOps.launch { tab.navigateTo(slowDir, requestFocus = false) }
+            assertTrue(outer.listingStarted.await(10, TimeUnit.SECONDS))
+            SlowProvider.release.countDown()
+
+            waitFor("nested archive created") { SlowProvider.created.size == 1 }
+            waitFor("nested archive closed") { SlowProvider.created.single().closes.get() == 1 }
+            outer.releaseListing.countDown()
+            waitFor("the navigation to land") { tab.currentPath == slowDir }
+            assertEquals(1, tab.vfsStack.size)
+        } finally {
+            outer.releaseListing.countDown()
+            tab.vfsStack.clear()
+        }
+    }
+
     fun testAnArchiveStillOpensWhenNothingInterrupts() {
         SlowProvider.release.countDown()
 

@@ -1424,7 +1424,14 @@ class FileTab(
 
     internal val treeRebuildGeneration = AtomicInteger()
 
+    @Volatile
+    internal var requestedPath: Path? = null
+
+    internal fun navigatedAwaySince(startPath: Path, startGeneration: Int): Boolean =
+        currentPath != startPath || (navigationGeneration.get() != startGeneration && requestedPath != startPath)
+
     suspend fun navigateTo(path: Path, selectName: String? = null, requestFocus: Boolean = true) {
+        requestedPath = path
         val generation = navigationGeneration.incrementAndGet()
         val vfs = currentVfs
         val entries = try {
