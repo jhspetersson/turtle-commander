@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A pipe or device entry in a tar or cpio archive that is overwritten with an empty file is saved as a regular file
+
 ## [0.7.132] - 2026-12-04
 
 ### Fixed

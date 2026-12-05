@@ -127,6 +127,18 @@ class CpioVirtualFileSystem(
         )
     }
 
+    @Synchronized
+    override fun onContentReplaced(path: Path) {
+        if (!path.startsWith(tempDir)) return
+        val name = normalizeRelativeName(tempDir, path)
+        for ((key, recorded) in entryMetadata.entries) {
+            if (recorded.mode.isSpecial() && (key == name || key.startsWith("$name/"))) {
+                val regular = (recorded.mode and TYPE_MASK.inv()) or CpioConstants.C_ISREG.toLong()
+                entryMetadata[key] = recorded.copy(mode = regular, deviceMajor = 0, deviceMinor = 0)
+            }
+        }
+    }
+
     override fun onRenamed(source: Path, target: Path) {
         val oldName = normalizeRelativeName(tempDir, source)
         val newName = normalizeRelativeName(tempDir, target)

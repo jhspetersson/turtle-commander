@@ -82,7 +82,7 @@ class TarVirtualFileSystem(
 
     private val pendingEntries = ConcurrentHashMap<Path, PendingEntry>()
 
-    private class TarEntryMetadata(
+    private data class TarEntryMetadata(
         val mode: Int,
         val userName: String,
         val groupName: String,
@@ -359,6 +359,13 @@ class TarVirtualFileSystem(
     @Synchronized
     override fun onContentReplaced(path: Path) {
         pendingEntries.keys.removeIf { it.startsWith(path) }
+        if (!path.startsWith(tempDir)) return
+        val name = normalizeRelativeName(tempDir, path)
+        for ((key, recorded) in entryMetadataByName.entries) {
+            if (recorded.specialType != null && (key == name || key.startsWith("$name/"))) {
+                entryMetadataByName[key] = recorded.copy(specialType = null, deviceMajor = 0, deviceMinor = 0)
+            }
+        }
     }
 
     override fun onRenamed(source: Path, target: Path) {

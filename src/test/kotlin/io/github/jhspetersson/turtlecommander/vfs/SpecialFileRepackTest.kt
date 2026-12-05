@@ -127,6 +127,57 @@ class SpecialFileRepackTest {
     }
 
     @Test
+    fun `a tar fifo replaced with an empty file becomes a regular file`() {
+        val archive = tar()
+
+        TarVirtualFileSystem(archive, Files::newInputStream, Files::newOutputStream).use { vfs ->
+            val pipe = vfs.root.resolve("run/pipe")
+            Files.write(pipe, ByteArray(0))
+            OpenVfsRegistry.markModified(pipe)
+            vfs.flush()
+        }
+
+        val entries = tarEntries(archive)
+        val pipe = entries.getValue("run/pipe")
+        assertEquals(TarConstants.LF_NORMAL, pipe.linkFlag)
+        assertEquals(0L, pipe.size)
+        assertTrue(entries.getValue("dev/console").isCharacterDevice)
+    }
+
+    @Test
+    fun `a tar folder replaced as a whole loses the device nodes under it`() {
+        val archive = tar()
+
+        TarVirtualFileSystem(archive, Files::newInputStream, Files::newOutputStream).use { vfs ->
+            OpenVfsRegistry.markModified(vfs.root.resolve("dev"))
+            vfs.flush()
+        }
+
+        val entries = tarEntries(archive)
+        assertEquals(TarConstants.LF_NORMAL, entries.getValue("dev/console").linkFlag)
+        assertEquals(TarConstants.LF_NORMAL, entries.getValue("dev/sda").linkFlag)
+        assertTrue(entries.getValue("run/pipe").isFIFO)
+    }
+
+    @Test
+    fun `a cpio fifo replaced with an empty file becomes a regular file`() {
+        val archive = cpio()
+
+        CpioVirtualFileSystem(archive).use { vfs ->
+            val pipe = vfs.root.resolve("run/pipe")
+            Files.write(pipe, ByteArray(0))
+            OpenVfsRegistry.markModified(pipe)
+            vfs.flush()
+        }
+
+        val entries = cpioEntries(archive)
+        val pipe = entries.getValue("run/pipe")
+        assertTrue(pipe.isRegularFile)
+        assertEquals((CpioConstants.C_ISREG or 0b110_100_100).toLong(), pipe.mode)
+        assertTrue(entries.getValue("dev/console").isCharacterDevice)
+    }
+
+    @Test
     fun `cpio device nodes and fifos survive a repack`() {
         val archive = cpio()
 
