@@ -528,4 +528,18 @@ class SplitFileOperationTest {
         assertArrayEquals(old1, Files.readAllBytes(targetDir.resolve("$name.001")))
         assertEquals(1L, Files.list(targetDir).use { it.count() })
     }
+
+    @Test
+    fun `a file whose name is close to the length limit can be split over an older set`() {
+        val targetDir = createTempDir()
+        val name = "n".repeat(236) + ".bin"
+        val source = Files.write(createTempDir().resolve(name), ByteArray(250) { it.toByte() })
+        Files.write(targetDir.resolve("$name.001"), "old chunk one".toByteArray())
+
+        val written = SplitFileOperation.split(source, targetDir, 100, { _, _, _, _ -> }, { false })
+
+        assertEquals(3, written)
+        assertEquals(100L, Files.size(targetDir.resolve("$name.001")))
+        assertEquals(4L, Files.list(targetDir).use { it.count() })
+    }
 }

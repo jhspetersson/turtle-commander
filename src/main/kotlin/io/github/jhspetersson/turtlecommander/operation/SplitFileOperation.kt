@@ -109,7 +109,7 @@ object SplitFileOperation {
         try {
             for (old in existingChunkFiles(targetDirectory, fileName)) {
                 if (!Files.isRegularFile(old, LinkOption.NOFOLLOW_LINKS)) continue
-                val aside = old.resolveSibling(old.fileName.toString() + "." + token + OLD_SUFFIX)
+                val aside = stagingPath(old, token, OLD_SUFFIX)
                 Files.move(old, aside)
                 setAside.add(old to aside)
             }
@@ -183,8 +183,10 @@ object SplitFileOperation {
         return targetDirectory.resolve("$fileName.$ext")
     }
 
-    private fun tempPath(chunkPath: Path, token: String): Path =
-        chunkPath.resolveSibling(chunkPath.fileName.toString() + "." + token + TEMP_SUFFIX)
+    private fun tempPath(chunkPath: Path, token: String): Path = stagingPath(chunkPath, token, TEMP_SUFFIX)
+
+    private fun stagingPath(path: Path, token: String, suffix: String): Path =
+        path.resolveSibling("tc-split-" + token + "." + path.fileName.toString().substringAfterLast('.') + suffix)
 
     private fun stagingToken(): String = java.util.UUID.randomUUID().toString().take(8)
 

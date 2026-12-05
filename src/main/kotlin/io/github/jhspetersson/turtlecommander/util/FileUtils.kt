@@ -358,6 +358,9 @@ internal fun <T> withReadOnlyCleared(path: Path, action: () -> T): T =
         }
     }
 
+internal fun stagingSibling(target: Path, kind: String): Path =
+    target.resolveSibling("tc-$kind-${java.util.UUID.randomUUID().toString().take(8)}.tmp")
+
 internal fun deleteClearingReadOnly(path: Path) = withReadOnlyCleared(path) { Files.delete(path) }
 
 internal fun deleteIfExistsClearingReadOnly(path: Path): Boolean = withReadOnlyCleared(path) { Files.deleteIfExists(path) }

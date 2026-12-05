@@ -48,4 +48,14 @@ class SymlinkCopyWithoutPrivilegeTest {
         assertTrue(Files.isSymbolicLink(target))
         assertEquals("real.txt", Files.readSymbolicLink(target).toString())
     }
+
+    @Test
+    fun `a link replaces a file whose name is close to the length limit`() {
+        val target = dir.resolve("n".repeat(246) + ".txt")
+        Files.writeString(target, "old")
+
+        copyPreservingAttributes(link, target, replaceExisting = true, nofollow = true)
+
+        assertTrue(Files.isSymbolicLink(target))
+    }
 }

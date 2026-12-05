@@ -1296,7 +1296,7 @@ private fun recreatesLinks(source: Path, target: Path): Boolean {
 private fun recreateLink(source: Path, target: Path, replaceExisting: Boolean) {
     val linkTarget = Files.readSymbolicLink(source)
     if (replaceExisting && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-        val staged = target.resolveSibling("${target.fileName}.${java.util.UUID.randomUUID().toString().take(8)}.tc-link")
+        val staged = stagingSibling(target, "link")
         Files.createSymbolicLink(staged, linkTarget)
         try {
             withReadOnlyCleared(target) { Files.move(staged, target, StandardCopyOption.REPLACE_EXISTING) }

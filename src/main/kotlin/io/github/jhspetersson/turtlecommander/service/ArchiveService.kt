@@ -6,6 +6,7 @@ import io.github.jhspetersson.turtlecommander.operation.TarOutputStream
 import io.github.jhspetersson.turtlecommander.util.deleteIfExistsClearingReadOnly
 import io.github.jhspetersson.turtlecommander.util.descendUnlessCycle
 import io.github.jhspetersson.turtlecommander.util.refusePipeOrDevice
+import io.github.jhspetersson.turtlecommander.util.stagingSibling
 import io.github.jhspetersson.turtlecommander.util.withReadOnlyCleared
 import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
 import io.github.jhspetersson.turtlecommander.vfs.VfsOpenCancelledException
@@ -455,7 +456,7 @@ class ArchiveService {
                 Files.createSymbolicLink(link, target)
                 return
             }
-            val staged = link.resolveSibling("${link.fileName}.${java.util.UUID.randomUUID().toString().take(8)}.tc-link")
+            val staged = stagingSibling(link, "link")
             Files.createSymbolicLink(staged, target)
             try {
                 withReadOnlyCleared(link) { Files.move(staged, link, StandardCopyOption.REPLACE_EXISTING) }
