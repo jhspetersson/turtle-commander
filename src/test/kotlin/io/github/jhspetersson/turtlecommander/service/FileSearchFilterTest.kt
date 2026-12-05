@@ -7,6 +7,7 @@ import io.github.jhspetersson.turtlecommander.dialog.NamePatternMode
 import io.github.jhspetersson.turtlecommander.dialog.ResultKind
 import io.github.jhspetersson.turtlecommander.dialog.SizeFilter
 import io.github.jhspetersson.turtlecommander.dialog.SizeFilterMode
+import io.github.jhspetersson.turtlecommander.dialog.SymlinkSearchFilter
 
 import org.junit.After
 import org.junit.Assert.*
@@ -886,5 +887,38 @@ class FileSearchFilterTest {
         val results = search(criteria)
         assertEquals(1, results.size)
         assertEquals("report.txt", results[0].name)
+    }
+
+    private fun linkSearch(dir: Path, kind: ResultKind): List<FileEntry> = search(
+        FileSearchCriteria(
+            rootPath = dir,
+            namePattern = null,
+            namePatternMode = NamePatternMode.GLOB,
+            sizeFilter = null,
+            creationDateFilter = null,
+            modificationDateFilter = null,
+            resultKind = kind,
+            symlinkFilter = SymlinkSearchFilter.ONLY,
+        ),
+    )
+
+    @Test
+    fun `a link to a folder is found as a folder and a link to a file as a file`() {
+        val dir = createTempDir()
+        Files.writeString(Files.createDirectories(dir.resolve("real")).resolve("inside.txt"), "x")
+        Files.writeString(dir.resolve("f.txt"), "x")
+        val created = runCatching {
+            Files.createSymbolicLink(dir.resolve("dir-link"), Path.of("real"))
+            Files.createSymbolicLink(dir.resolve("file-link"), Path.of("f.txt"))
+        }
+        assumeTrue("symlinks not creatable here: ${created.exceptionOrNull()?.message}", created.isSuccess)
+
+        val folders = linkSearch(dir, ResultKind.DIRS)
+        val files = linkSearch(dir, ResultKind.FILES)
+
+        assertEquals(listOf("dir-link"), folders.map { it.name })
+        assertTrue(folders.single().isDirectory)
+        assertEquals(listOf("file-link"), files.map { it.name })
+        assertTrue(!files.single().isDirectory)
     }
 }

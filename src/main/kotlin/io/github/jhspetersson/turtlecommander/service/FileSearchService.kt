@@ -105,6 +105,9 @@ open class FileSearchService(
 
     private class MetadataMatch(val owner: String, val group: String)
 
+    private fun isFolder(path: Path, attrs: BasicFileAttributes): Boolean =
+        attrs.isDirectory || (attrs.isSymbolicLink && Files.isDirectory(path))
+
     private fun prefetchArchiveContent(start: Path, nameMatcher: ((String) -> Boolean)?, isCancelled: () -> Boolean) {
         if (criteria.contentPattern == null || criteria.resultKind == ResultKind.DIRS) return
         if (!OpenVfsRegistry.isInsideVfs(start)) return
@@ -113,7 +116,7 @@ open class FileSearchService(
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 if (isCancelled()) return FileVisitResult.TERMINATE
                 waitWhilePaused(isCancelled)
-                if (!attrs.isDirectory && !isBinaryByName(file) && matchMetadata(file, attrs, nameMatcher) != null) {
+                if (!isFolder(file, attrs) && !isBinaryByName(file) && matchMetadata(file, attrs, nameMatcher) != null) {
                     candidates.add(file)
                 }
                 return FileVisitResult.CONTINUE
@@ -133,8 +136,8 @@ open class FileSearchService(
         val name = path.fileName?.toString() ?: return null
 
         when (criteria.resultKind) {
-            ResultKind.FILES -> if (attrs.isDirectory) return null
-            ResultKind.DIRS -> if (!attrs.isDirectory) return null
+            ResultKind.FILES -> if (isFolder(path, attrs)) return null
+            ResultKind.DIRS -> if (!isFolder(path, attrs)) return null
             ResultKind.ALL -> Unit
         }
 
@@ -150,7 +153,7 @@ open class FileSearchService(
         if (nameMatcher != null && !nameMatcher(name)) return null
 
         if (criteria.sizeFilter != null) {
-            if (attrs.isDirectory) return null
+            if (isFolder(path, attrs)) return null
             if (!matchesSize(attrs.size(), criteria.sizeFilter)) return null
         }
 
@@ -194,7 +197,7 @@ open class FileSearchService(
         val isLink = attrs.isSymbolicLink
 
         if (criteria.contentPattern != null) {
-            if (attrs.isDirectory) return
+            if (isFolder(path, attrs)) return
             if (!matchesContent(path, criteria.contentPattern, criteria.contentCaseSensitive, isCancelled)) return
         }
 
@@ -208,7 +211,7 @@ open class FileSearchService(
         val entry = FileEntry(
             name = name,
             path = path,
-            isDirectory = attrs.isDirectory,
+            isDirectory = isFolder(path, attrs),
             size = attrs.size(),
             creationTime = attrs.creationTime(),
             lastModified = attrs.lastModifiedTime(),

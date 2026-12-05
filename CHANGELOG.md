@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Search treats a symbolic link to a folder as a folder, like the file panel
 - Combine refuses a set with a missing part instead of joining only the parts before the gap
 - A symbolic link to a folder that is copied before the folder stays a folder link on Windows
 
