@@ -28,6 +28,7 @@ import io.github.jhspetersson.turtlecommander.operation.SplitFileOperation
 import io.github.jhspetersson.turtlecommander.service.ArchiveService
 import io.github.jhspetersson.turtlecommander.service.KeptSources
 import io.github.jhspetersson.turtlecommander.service.OverwritePolicy
+import io.github.jhspetersson.turtlecommander.service.targetIsInsideSource
 import io.github.jhspetersson.turtlecommander.service.OverwriteResponse
 import io.github.jhspetersson.turtlecommander.service.VfsTempCleanup
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
@@ -176,11 +177,22 @@ internal fun FileTab.runTransfer(
                     fileErrorNotification("Failed to $errorVerb: ${fileErrorMessage(refusal)}", refusal)
                     return@withContext
                 }
+                val movable = if (changesSources && destinationArchive != null) {
+                    val backing = destinationArchive.flatMap { listOf(it.vfs.archivePath, it.parentPath) }
+                    val (own, others) = withContext(Dispatchers.IO) {
+                        sources.partition { source -> backing.any { targetIsInsideSource(source, it) } }
+                    }
+                    own.forEach { fileErrorNotification("Cannot $errorVerb \"${it.fileName}\" into itself") }
+                    others
+                } else {
+                    sources
+                }
+                if (movable.isEmpty()) return@withContext
                 indicator.text = "Counting files..."
-                val totalFiles = countFiles(sources, traverseJunctions) { indicator.isCanceled }
+                val totalFiles = countFiles(movable, traverseJunctions) { indicator.isCanceled }
                 indicator.isIndeterminate = false
 
-                withLocks(transferWriteLocks(sources + listOf(destination))) {
+                withLocks(transferWriteLocks(movable + listOf(destination))) {
                     val held = holdArchives(listOfNotNull(destinationArchive, sourceArchive))
                     val keptSources = if (changesSources && destinationArchive != null) {
                         val archive = destinationArchive.last().vfs
@@ -197,7 +209,7 @@ internal fun FileTab.runTransfer(
                     }
                     try {
                         transfer(
-                            sources,
+                            movable,
                             destination,
                             initialPolicy,
                             { count, name ->
@@ -219,7 +231,7 @@ internal fun FileTab.runTransfer(
                         if (keptSources != null && !keptSources.isEmpty) {
                             if (saved) {
                                 val failures = withContext(Dispatchers.IO) { keptSources.removeSources() }
-                                sources.forEach { source ->
+                                movable.forEach { source ->
                                     fileOps.invalidateListingCacheUnder(source)
                                     source.parent?.let { fileOps.invalidateListingCache(it) }
                                 }

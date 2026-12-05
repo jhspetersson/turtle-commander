@@ -288,4 +288,23 @@ class MoveIntoArchiveSaveFailureIntegrationTest : BasePlatformTestCase() {
             }.getOrNull() == listOf("stays.txt")
         }
     }
+
+    private fun notified(text: String): Boolean =
+        NotificationsManager.getNotificationsManager()
+            .getNotificationsOfType(Notification::class.java, project)
+            .any { text in it.content }
+
+    fun testAnArchiveMovedIntoItselfIsRefusedAndStays() {
+        rightPanel.openArchiveEntryInNewTab(pakPath, "existing.txt", false)
+        val pakTab = rightPanel.getActiveTab()!!
+        waitFor("pak opened") { pakTab.currentVfs?.owns(pakTab.currentPath) == true && "existing.txt" in tableNames(pakTab) }
+
+        move(leftPanel.getTabAt(0)!!, listOf(pakPath, left.resolve("fine.txt")), pakTab.currentPath)
+
+        waitFor("the other file to be moved") { !Files.exists(left.resolve("fine.txt")) }
+        settle()
+        assertTrue(notified("into itself"))
+        assertTrue(Files.isRegularFile(pakPath))
+        assertEquals(setOf("existing.txt", "old.txt", "fine.txt"), pakContents(pakPath).keys)
+    }
 }
