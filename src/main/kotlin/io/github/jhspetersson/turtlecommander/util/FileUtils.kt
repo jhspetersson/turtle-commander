@@ -365,37 +365,21 @@ internal fun isDirectoryLink(link: Path): Boolean {
 }
 
 internal fun createSymbolicLinkOfKind(link: Path, linkTarget: Path, directoryLink: Boolean) {
+    if (java.io.File.separatorChar != '\\') {
+        Files.createSymbolicLink(link, linkTarget)
+        return
+    }
     val resolved = (link.parent ?: link).resolve(linkTarget).normalize()
-    if (!directoryLink || Files.isDirectory(resolved)) {
+    if (Files.isDirectory(resolved) == directoryLink) {
         Files.createSymbolicLink(link, linkTarget)
         return
     }
-    if (!linkTarget.isAbsolute && createDirectoryLinkInScratch(link, linkTarget)) return
-    if (Files.exists(resolved, LinkOption.NOFOLLOW_LINKS)) {
-        Files.createSymbolicLink(link, linkTarget)
-        return
-    }
-    val placeholders = mutableListOf<Path>()
-    try {
-        var missing: Path? = resolved
-        val chain = ArrayDeque<Path>()
-        while (missing != null && !Files.exists(missing, LinkOption.NOFOLLOW_LINKS)) {
-            chain.addFirst(missing)
-            missing = missing.parent
-        }
-        runCatching {
-            for (directory in chain) {
-                Files.createDirectory(directory)
-                placeholders.add(directory)
-            }
-        }
-        Files.createSymbolicLink(link, linkTarget)
-    } finally {
-        for (directory in placeholders.asReversed()) runCatching { Files.delete(directory) }
-    }
+    if (!linkTarget.isAbsolute && createLinkInScratch(link, linkTarget, directoryLink)) return
+    if (createLinkWithShell(link, linkTarget, directoryLink)) return
+    Files.createSymbolicLink(link, linkTarget)
 }
 
-private fun createDirectoryLinkInScratch(link: Path, linkTarget: Path): Boolean {
+private fun createLinkInScratch(link: Path, linkTarget: Path, directoryLink: Boolean): Boolean {
     val scratch = stagingSibling(link, "link")
     return try {
         val levelsUp = linkTarget.normalize().takeWhile { it.toString() == ".." }.count()
@@ -404,7 +388,7 @@ private fun createDirectoryLinkInScratch(link: Path, linkTarget: Path): Boolean 
         Files.createDirectories(holder)
         val stand = holder.resolve(linkTarget).normalize()
         if (!stand.startsWith(scratch)) return false
-        Files.createDirectories(stand)
+        if (directoryLink) Files.createDirectories(stand)
         val staged = holder.resolve(link.fileName)
         Files.createSymbolicLink(staged, linkTarget)
         Files.move(staged, link)
@@ -417,6 +401,30 @@ private fun createDirectoryLinkInScratch(link: Path, linkTarget: Path): Boolean 
                 stream.sorted(Comparator.reverseOrder()).forEach { runCatching { Files.delete(it) } }
             }
         }
+    }
+}
+
+private const val SHELL_SPECIAL = "\"%&|<>^!"
+
+private fun createLinkWithShell(link: Path, linkTarget: Path, directoryLink: Boolean): Boolean {
+    val linkText = link.toString()
+    val targetText = linkTarget.toString()
+    if (linkText.any { it in SHELL_SPECIAL } || targetText.any { it in SHELL_SPECIAL }) return false
+    return try {
+        val command = buildList {
+            add("cmd")
+            add("/c")
+            add("mklink")
+            if (directoryLink) add("/D")
+            add("\"$linkText\"")
+            add("\"$targetText\"")
+        }
+        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        process.outputStream.close()
+        process.inputStream.readBytes()
+        process.waitFor() == 0 && Files.isSymbolicLink(link)
+    } catch (_: Exception) {
+        false
     }
 }
 

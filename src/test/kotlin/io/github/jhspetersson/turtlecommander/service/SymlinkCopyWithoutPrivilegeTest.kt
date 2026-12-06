@@ -125,4 +125,39 @@ class SymlinkCopyWithoutPrivilegeTest {
         Files.writeString(Files.createDirectories(dir.resolve("to").resolve("shared")).resolve("inside.txt"), "inside")
         assertTrue(Files.isDirectory(destination.resolve("up")))
     }
+
+    @Test
+    fun `a link to a file keeps its kind when a folder holds the file's name at the destination`() {
+        val source = Files.createDirectories(dir.resolve("from"))
+        Files.writeString(source.resolve("data"), "data")
+        val fileLink = source.resolve("to-data")
+        Files.createSymbolicLink(fileLink, Path.of("data"))
+        val destination = Files.createDirectories(dir.resolve("to"))
+        Files.createDirectories(destination.resolve("data"))
+
+        copyPreservingAttributes(fileLink, destination.resolve("to-data"), replaceExisting = false, nofollow = true)
+
+        assertEquals(listOf("data", "to-data"), Files.list(destination).use { s -> s.map { it.fileName.toString() }.sorted().toList() })
+        Files.delete(destination.resolve("data"))
+        Files.writeString(destination.resolve("data"), "data")
+        assertTrue(Files.isRegularFile(destination.resolve("to-data")))
+        assertEquals("data", Files.readString(destination.resolve("to-data")))
+    }
+
+    @Test
+    fun `a link with an absolute target keeps its kind whatever holds the target's name`() {
+        org.junit.Assume.assumeTrue(java.io.File.separatorChar != '/')
+        val folder = Files.createDirectories(dir.resolve("abs-folder"))
+        val folderLink = dir.resolve("abs-link")
+        Files.createSymbolicLink(folderLink, folder)
+        Files.delete(folder)
+        Files.writeString(folder, "a file in the way")
+
+        copyPreservingAttributes(folderLink, dir.resolve("abs-copy"), replaceExisting = false, nofollow = true)
+
+        Files.delete(folder)
+        Files.writeString(Files.createDirectories(folder).resolve("inside.txt"), "inside")
+        assertTrue(Files.isDirectory(dir.resolve("abs-copy")))
+        assertEquals("inside", Files.readString(dir.resolve("abs-copy").resolve("inside.txt")))
+    }
 }
