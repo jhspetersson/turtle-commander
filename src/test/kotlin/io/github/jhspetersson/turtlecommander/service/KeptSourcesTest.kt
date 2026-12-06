@@ -221,4 +221,24 @@ class KeptSourcesTest {
         assertEquals("real.txt", Files.readSymbolicLink(link).toString())
         assertEquals("incoming", Files.readString(incoming))
     }
+
+    @Test
+    fun `a source above the compare limit is judged by size and time alone`() {
+        val large = Files.writeString(sources.resolve("large.bin"), "0123456789")
+        val small = Files.writeString(sources.resolve("small.bin"), "0123")
+        val kept = KeptSources(FolderVfs(archiveRoot, storesEmptyDirectories = true), compareUpToBytes = 5)
+        copyIn(kept, large, archiveRoot.resolve("large.bin"))
+        copyIn(kept, small, archiveRoot.resolve("small.bin"))
+        for (file in listOf(large, small)) {
+            val stamp = Files.getLastModifiedTime(file)
+            Files.writeString(file, Files.readString(file).reversed())
+            Files.setLastModifiedTime(file, stamp)
+        }
+
+        val left = kept.removeSources()
+
+        assertFalse(Files.exists(large))
+        assertEquals("3210", Files.readString(small))
+        assertEquals(listOf(small), left.map { it.first })
+    }
 }

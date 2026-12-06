@@ -12,7 +12,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
 
-class KeptSources(private val archive: VirtualFileSystem) {
+class KeptSources(private val archive: VirtualFileSystem, private val compareUpToBytes: Long = 16L * 1024 * 1024) {
 
     private class Copied(
         val source: Path,
@@ -128,6 +128,7 @@ class KeptSources(private val archive: VirtualFileSystem) {
     }
 
     private fun differsFromItsCopy(file: Copied): Boolean {
+        if (file.size > compareUpToBytes) return false
         if (!Files.isRegularFile(file.source, LinkOption.NOFOLLOW_LINKS)) return false
         val copy = inArchive(file.target)
         if (!Files.isRegularFile(copy, LinkOption.NOFOLLOW_LINKS)) return true
