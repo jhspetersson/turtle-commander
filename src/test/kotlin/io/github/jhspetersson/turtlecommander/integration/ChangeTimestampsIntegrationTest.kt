@@ -3,7 +3,7 @@ package io.github.jhspetersson.turtlecommander.integration
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.dialog.ChangeTimestampsDialog
 import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.operation.FileTimestamps
@@ -13,15 +13,15 @@ import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
 import io.github.jhspetersson.turtlecommander.ui.performChangeTimestamps
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.time.Instant
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 
-class ChangeTimestampsIntegrationTest : BasePlatformTestCase() {
+class ChangeTimestampsIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var tempDir: Path
     private lateinit var panel: FileManagerPanel
@@ -61,18 +61,6 @@ class ChangeTimestampsIntegrationTest : BasePlatformTestCase() {
             super.tearDown()
         }
     }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(150) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(100)
-        }
-        fail("Timed out waiting for $description")
-    }
-
-    private fun tableNames(tab: FileTab): List<String> =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it)?.name }
 
     private fun select(tab: FileTab, vararg names: String) {
         tab.table.clearSelection()

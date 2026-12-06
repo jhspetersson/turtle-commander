@@ -3,7 +3,7 @@ package io.github.jhspetersson.turtlecommander.integration
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
@@ -16,7 +16,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import javax.swing.tree.DefaultMutableTreeNode
 
-class CursorSurvivesRefreshIntegrationTest : BasePlatformTestCase() {
+class CursorSurvivesRefreshIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var tempDir: Path
     private lateinit var tab: FileTab
@@ -42,15 +42,6 @@ class CursorSurvivesRefreshIntegrationTest : BasePlatformTestCase() {
         } finally {
             super.tearDown()
         }
-    }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(100) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(100)
-        }
-        fail("Timed out waiting for $description")
     }
 
     private fun treeNameAt(row: Int): String? =

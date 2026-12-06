@@ -3,7 +3,7 @@ package io.github.jhspetersson.turtlecommander.integration
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
@@ -17,7 +17,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.util.concurrent.CopyOnWriteArrayList
 
-class OpenInAppMaterializesIntegrationTest : BasePlatformTestCase() {
+class OpenInAppMaterializesIntegrationTest : TurtleIntegrationTestCase() {
 
     private class LazyStubVfs(override val root: Path, override val archivePath: Path) : VirtualFileSystem {
         val materialized = CopyOnWriteArrayList<Path>()
@@ -75,15 +75,6 @@ class OpenInAppMaterializesIntegrationTest : BasePlatformTestCase() {
         } finally {
             super.tearDown()
         }
-    }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(100) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(50)
-        }
-        fail("Timed out waiting for $description")
     }
 
     fun testOpenInAssociatedAppFillsALazyStubBeforeLaunching() {

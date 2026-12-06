@@ -2,16 +2,16 @@ package io.github.jhspetersson.turtlecommander.integration
 
 import com.intellij.openapi.components.service
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService.PanelState
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
 import io.github.jhspetersson.turtlecommander.ui.FileTableModel
-import io.github.jhspetersson.turtlecommander.ui.getSelectedEntry
 import io.github.jhspetersson.turtlecommander.ui.ViewMode
 import io.github.jhspetersson.turtlecommander.ui.getSelectedEntries
+import io.github.jhspetersson.turtlecommander.ui.getSelectedEntry
 import io.github.jhspetersson.turtlecommander.ui.setViewMode
 import io.github.jhspetersson.turtlecommander.ui.toggleSelection
 import java.nio.file.Files
@@ -27,7 +27,7 @@ import javax.swing.tree.DefaultMutableTreeNode
  * - switching into the full-hierarchy tree drops an active filter
  * - switching into the flat tree keeps an active filter
  */
-class QuickFilterIntegrationTest : BasePlatformTestCase() {
+class QuickFilterIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var projectPath: Path
     private lateinit var stateService: FileManagerStateService
@@ -75,9 +75,6 @@ class QuickFilterIntegrationTest : BasePlatformTestCase() {
         }
         fail("Timed out waiting for listing to contain $name")
     }
-
-    private fun tableNames(tab: FileTab): List<String> =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it)?.name }
 
     private fun treeNames(tab: FileTab): List<String> =
         (0 until tab.treeRootNode.childCount).mapNotNull { i ->

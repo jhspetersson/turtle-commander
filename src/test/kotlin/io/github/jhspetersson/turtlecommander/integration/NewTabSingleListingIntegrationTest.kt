@@ -3,7 +3,7 @@ package io.github.jhspetersson.turtlecommander.integration
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
@@ -11,7 +11,7 @@ import io.github.jhspetersson.turtlecommander.ui.FileTab
 import java.nio.file.Files
 import java.nio.file.Path
 
-class NewTabSingleListingIntegrationTest : BasePlatformTestCase() {
+class NewTabSingleListingIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var tempDir: Path
     private lateinit var panel: FileManagerPanel
@@ -40,15 +40,6 @@ class NewTabSingleListingIntegrationTest : BasePlatformTestCase() {
         } finally {
             super.tearDown()
         }
-    }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(100) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(50)
-        }
-        fail("Timed out waiting for $description")
     }
 
     private fun names(tab: FileTab): List<String> =

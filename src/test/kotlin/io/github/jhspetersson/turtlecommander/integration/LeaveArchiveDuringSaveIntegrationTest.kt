@@ -3,7 +3,7 @@ package io.github.jhspetersson.turtlecommander.integration
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-class LeaveArchiveDuringSaveIntegrationTest : BasePlatformTestCase() {
+class LeaveArchiveDuringSaveIntegrationTest : TurtleIntegrationTestCase() {
 
     private class SlowVfs(override val root: Path, override val archivePath: Path) : VirtualFileSystem {
         val flushStarted = CountDownLatch(1)
@@ -79,15 +79,6 @@ class LeaveArchiveDuringSaveIntegrationTest : BasePlatformTestCase() {
         } finally {
             super.tearDown()
         }
-    }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(300) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(100)
-        }
-        fail("Timed out waiting for $description")
     }
 
     private fun leaveWhileSavingThenFinishTheSave() {

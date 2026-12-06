@@ -3,7 +3,7 @@ package io.github.jhspetersson.turtlecommander.integration
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.service.OverwritePolicy
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
@@ -11,9 +11,6 @@ import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
 import io.github.jhspetersson.turtlecommander.ui.exitVfs
 import io.github.jhspetersson.turtlecommander.ui.extractArchives
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.nio.file.Files
@@ -24,8 +21,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 
-class ExtractIntoArchiveIntegrationTest : BasePlatformTestCase() {
+class ExtractIntoArchiveIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var tempDir: Path
     private lateinit var tarPath: Path
@@ -69,24 +69,12 @@ class ExtractIntoArchiveIntegrationTest : BasePlatformTestCase() {
         }
     }
 
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(100) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(100)
-        }
-        fail("Timed out waiting for $description")
-    }
-
     private fun settle() {
         repeat(10) {
             PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
             Thread.sleep(50)
         }
     }
-
-    private fun tableNames(tab: FileTab): List<String> =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it)?.name }
 
     private fun namesOnDisk(): Set<String> =
         TarArchiveInputStream(Files.newInputStream(tarPath)).use { tar ->

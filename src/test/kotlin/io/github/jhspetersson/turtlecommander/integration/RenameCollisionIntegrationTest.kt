@@ -3,25 +3,22 @@ package io.github.jhspetersson.turtlecommander.integration
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.jhspetersson.turtlecommander.model.FileEntry
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
+import io.github.jhspetersson.turtlecommander.tarBytes
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
 import io.github.jhspetersson.turtlecommander.ui.RenameCollision
 import io.github.jhspetersson.turtlecommander.ui.RenameCollisionChoice
 import io.github.jhspetersson.turtlecommander.ui.performRename
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.swing.JTextField
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 
-class RenameCollisionIntegrationTest : BasePlatformTestCase() {
+class RenameCollisionIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var tempDir: Path
     private lateinit var panel: FileManagerPanel
@@ -59,27 +56,12 @@ class RenameCollisionIntegrationTest : BasePlatformTestCase() {
         }
     }
 
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(200) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(50)
-        }
-        fail("Timed out waiting for $description")
-    }
-
     private fun settle() {
         repeat(10) {
             PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
             Thread.sleep(50)
         }
     }
-
-    private fun tableNames(tab: FileTab): List<String> =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it)?.name }
-
-    private fun entryNamed(tab: FileTab, name: String): FileEntry =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it) }.first { it.name == name }
 
     private fun content(name: String): String? =
         tempDir.resolve(name).takeIf { Files.isRegularFile(it) }?.let { Files.readString(it) }
@@ -184,20 +166,6 @@ class RenameCollisionIntegrationTest : BasePlatformTestCase() {
 
     private fun listsArchive(tab: FileTab, name: String): Boolean =
         tab.currentVfs?.owns(tab.currentPath) == true && name in tableNames(tab)
-
-    private fun tarBytes(vararg entries: Pair<String, ByteArray>): ByteArray {
-        val out = ByteArrayOutputStream()
-        TarArchiveOutputStream(out).use { tos ->
-            for ((name, data) in entries) {
-                val entry = TarArchiveEntry(name)
-                entry.size = data.size.toLong()
-                tos.putArchiveEntry(entry)
-                tos.write(data)
-                tos.closeArchiveEntry()
-            }
-        }
-        return out.toByteArray()
-    }
 
     private fun tarEntries(bytes: ByteArray): Map<String, String> =
         TarArchiveInputStream(ByteArrayInputStream(bytes)).use { tis ->

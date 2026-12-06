@@ -3,21 +3,20 @@ package io.github.jhspetersson.turtlecommander.integration
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.jhspetersson.turtlecommander.model.FileEntry
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
 import io.github.jhspetersson.turtlecommander.ui.RenameIntoPath
 import io.github.jhspetersson.turtlecommander.ui.performRename
+import java.nio.file.Files
+import java.nio.file.Path
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
-import java.nio.file.Files
-import java.nio.file.Path
 
-class RenameIntoPathIntegrationTest : BasePlatformTestCase() {
+class RenameIntoPathIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var tempDir: Path
     private lateinit var workDir: Path
@@ -56,21 +55,6 @@ class RenameIntoPathIntegrationTest : BasePlatformTestCase() {
             super.tearDown()
         }
     }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(150) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(100)
-        }
-        fail("Timed out waiting for $description")
-    }
-
-    private fun tableNames(tab: FileTab): List<String> =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it)?.name }
-
-    private fun entryNamed(tab: FileTab, name: String): FileEntry =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it) }.first { it.name == name }
 
     private val asked = mutableListOf<RenameIntoPath>()
 

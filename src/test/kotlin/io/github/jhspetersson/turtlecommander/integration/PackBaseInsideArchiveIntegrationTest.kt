@@ -3,7 +3,7 @@ package io.github.jhspetersson.turtlecommander.integration
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.dialog.validateExtractDestination
 import io.github.jhspetersson.turtlecommander.dialog.validatePackArchivePath
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
@@ -17,7 +17,7 @@ import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-class PackBaseInsideArchiveIntegrationTest : BasePlatformTestCase() {
+class PackBaseInsideArchiveIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var projectPath: Path
     private lateinit var stateService: FileManagerStateService
@@ -51,29 +51,7 @@ class PackBaseInsideArchiveIntegrationTest : BasePlatformTestCase() {
         }
     }
 
-    private fun createPanel(): FileManagerPanel {
-        val panel = FileManagerPanel(
-            project = project,
-            initialPath = projectPath,
-            otherPanelPathProvider = { projectPath },
-        )
-        panel.parentDisposable = parentDisposable
-        panel.restoreState(FileManagerStateService.PanelState(), stateService)
-        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-        return panel
-    }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(100) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(100)
-        }
-        fail("Timed out waiting for $description")
-    }
-
-    private fun tableNames(tab: FileTab): List<String> =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it)?.name }
+    private fun createPanel(): FileManagerPanel = newPanel(projectPath, parentDisposable, stateService)
 
     fun testRelativeDialogInputInsideZipResolvesNextToTheArchive() {
         val panel = createPanel()

@@ -1,12 +1,11 @@
 package io.github.jhspetersson.turtlecommander.settings
 
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.util.formatSize
 import java.util.concurrent.CopyOnWriteArrayList
 
-class ThumbnailCacheSizeOffEdtTest : BasePlatformTestCase() {
+class ThumbnailCacheSizeOffEdtTest : TurtleIntegrationTestCase() {
 
     fun `test cache size is measured off the EDT and shown when ready`() {
         val onEdt = CopyOnWriteArrayList<Boolean>()
@@ -24,12 +23,4 @@ class ThumbnailCacheSizeOffEdtTest : BasePlatformTestCase() {
         }
     }
 
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(100) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(50)
-        }
-        fail("Timed out waiting for $description")
-    }
 }

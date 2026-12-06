@@ -6,7 +6,7 @@ import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.action.FILE_CONTEXT_PLACE
 import io.github.jhspetersson.turtlecommander.action.FileContextMenuState
 import io.github.jhspetersson.turtlecommander.action.OpenInNewTabAction
@@ -21,7 +21,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 
-class SearchTargetPanelIntegrationTest : BasePlatformTestCase() {
+class SearchTargetPanelIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var tempDir: Path
     private lateinit var leftPanel: FileManagerPanel
@@ -51,13 +51,7 @@ class SearchTargetPanelIntegrationTest : BasePlatformTestCase() {
         }
     }
 
-    private fun createPanel(root: Path): FileManagerPanel {
-        val panel = FileManagerPanel(project = project, initialPath = root, otherPanelPathProvider = { root })
-        panel.parentDisposable = parentDisposable
-        panel.restoreState(FileManagerStateService.PanelState(), stateService)
-        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-        return panel
-    }
+    private fun createPanel(root: Path): FileManagerPanel = newPanel(root, parentDisposable, stateService)
 
     fun testPanelOfResolvesTheOwningPanelRegardlessOfFocus() {
         assertSame(leftPanel, stateService.panelOf(leftPanel.getActiveTab()!!))

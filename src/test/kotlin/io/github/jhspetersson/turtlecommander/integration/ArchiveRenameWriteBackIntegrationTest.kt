@@ -3,29 +3,25 @@ package io.github.jhspetersson.turtlecommander.integration
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.jhspetersson.turtlecommander.model.FileEntry
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
+import io.github.jhspetersson.turtlecommander.tarBytes
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
 import io.github.jhspetersson.turtlecommander.ui.enterVfs
 import io.github.jhspetersson.turtlecommander.ui.exitVfs
 import io.github.jhspetersson.turtlecommander.ui.performRename
 import io.github.jhspetersson.turtlecommander.ui.runMultiRename
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import io.github.jhspetersson.turtlecommander.zipBytes
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 
-class ArchiveRenameWriteBackIntegrationTest : BasePlatformTestCase() {
+class ArchiveRenameWriteBackIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var projectPath: Path
     private lateinit var stateService: FileManagerStateService
@@ -62,32 +58,6 @@ class ArchiveRenameWriteBackIntegrationTest : BasePlatformTestCase() {
         }
     }
 
-    private fun zipBytes(vararg entries: Pair<String, ByteArray>): ByteArray {
-        val out = ByteArrayOutputStream()
-        ZipOutputStream(out).use { zos ->
-            for ((name, data) in entries) {
-                zos.putNextEntry(ZipEntry(name))
-                zos.write(data)
-                zos.closeEntry()
-            }
-        }
-        return out.toByteArray()
-    }
-
-    private fun tarBytes(vararg entries: Pair<String, ByteArray>): ByteArray {
-        val out = ByteArrayOutputStream()
-        TarArchiveOutputStream(out).use { tos ->
-            for ((name, data) in entries) {
-                val entry = TarArchiveEntry(name)
-                entry.size = data.size.toLong()
-                tos.putArchiveEntry(entry)
-                tos.write(data)
-                tos.closeArchiveEntry()
-            }
-        }
-        return out.toByteArray()
-    }
-
     private fun zipNames(bytes: ByteArray): Set<String> =
         ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
             generateSequence { zis.nextEntry }.map { it.name }.toSet()
@@ -118,32 +88,7 @@ class ArchiveRenameWriteBackIntegrationTest : BasePlatformTestCase() {
         null
     }
 
-    private fun createPanel(): FileManagerPanel {
-        val panel = FileManagerPanel(
-            project = project,
-            initialPath = projectPath,
-            otherPanelPathProvider = { projectPath },
-        )
-        panel.parentDisposable = parentDisposable
-        panel.restoreState(FileManagerStateService.PanelState(), stateService)
-        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-        return panel
-    }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(200) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(100)
-        }
-        fail("Timed out waiting for $description")
-    }
-
-    private fun tableNames(tab: FileTab): List<String> =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it)?.name }
-
-    private fun entryNamed(tab: FileTab, name: String): FileEntry =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it) }.first { it.name == name }
+    private fun createPanel(): FileManagerPanel = newPanel(projectPath, parentDisposable, stateService)
 
     private fun openNested(panel: FileManagerPanel, innerName: String): FileTab {
         panel.openArchiveEntryInNewTab(outerZip, innerName, false)

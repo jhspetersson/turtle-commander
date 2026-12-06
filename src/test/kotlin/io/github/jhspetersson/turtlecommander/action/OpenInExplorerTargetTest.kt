@@ -3,7 +3,7 @@ package io.github.jhspetersson.turtlecommander.action
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
@@ -15,7 +15,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 
-class OpenInExplorerTargetTest : BasePlatformTestCase() {
+class OpenInExplorerTargetTest : TurtleIntegrationTestCase() {
 
     private class FakeVfs(override val root: Path, override val archivePath: Path) : VirtualFileSystem {
         override suspend fun listFiles(directory: Path): List<FileEntry> {
@@ -67,15 +67,6 @@ class OpenInExplorerTargetTest : BasePlatformTestCase() {
         } finally {
             super.tearDown()
         }
-    }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(100) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(50)
-        }
-        fail("Timed out waiting for $description")
     }
 
     private fun entryFor(path: Path): FileEntry {

@@ -5,7 +5,7 @@ import com.intellij.notification.NotificationsManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.service.OverwritePolicy
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
@@ -20,7 +20,7 @@ import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
 
-class MoveIntoArchiveSaveFailureIntegrationTest : BasePlatformTestCase() {
+class MoveIntoArchiveSaveFailureIntegrationTest : TurtleIntegrationTestCase() {
 
     private val longName = "a".repeat(60) + ".txt"
     private lateinit var tempDir: Path
@@ -93,25 +93,7 @@ class MoveIntoArchiveSaveFailureIntegrationTest : BasePlatformTestCase() {
         }
     }
 
-    private fun createPanel(root: Path): FileManagerPanel {
-        val panel = FileManagerPanel(project = project, initialPath = root, otherPanelPathProvider = { root })
-        panel.parentDisposable = parentDisposable
-        panel.restoreState(FileManagerStateService.PanelState(), stateService)
-        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-        return panel
-    }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(150) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(100)
-        }
-        fail("Timed out waiting for $description")
-    }
-
-    private fun tableNames(tab: FileTab): List<String> =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it)?.name }
+    private fun createPanel(root: Path): FileManagerPanel = newPanel(root, parentDisposable, stateService)
 
     private fun read(path: Path): String? = if (Files.isRegularFile(path)) Files.readString(path) else null
 

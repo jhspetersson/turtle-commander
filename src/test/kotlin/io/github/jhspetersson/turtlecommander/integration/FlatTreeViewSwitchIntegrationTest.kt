@@ -2,7 +2,7 @@ package io.github.jhspetersson.turtlecommander.integration
 
 import com.intellij.openapi.components.service
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService.PanelState
@@ -17,7 +17,7 @@ import java.nio.file.Path
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.TreePath
 
-class FlatTreeViewSwitchIntegrationTest : BasePlatformTestCase() {
+class FlatTreeViewSwitchIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var projectPath: Path
     private lateinit var stateService: FileManagerStateService
@@ -41,23 +41,11 @@ class FlatTreeViewSwitchIntegrationTest : BasePlatformTestCase() {
         }
     }
 
-    private fun tableNames(tab: FileTab): List<String> =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it)?.name }
-
     private fun pump(times: Int = 20) {
         repeat(times) {
             PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
             Thread.sleep(100)
         }
-    }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(50) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(100)
-        }
-        fail("Timed out waiting for $description")
     }
 
     fun testLeavingTheFlatTreeKeepsTheTabInItsDirectory() {

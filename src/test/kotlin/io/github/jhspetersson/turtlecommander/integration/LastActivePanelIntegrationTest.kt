@@ -2,10 +2,10 @@ package io.github.jhspetersson.turtlecommander.integration
 
 import com.intellij.openapi.components.service
 import com.intellij.openapi.options.advanced.AdvancedSettings
-import io.github.jhspetersson.turtlecommander.action.settingsOpenInEditorTab
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
+import io.github.jhspetersson.turtlecommander.action.settingsOpenInEditorTab
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
@@ -13,7 +13,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import javax.swing.JButton
 
-class LastActivePanelIntegrationTest : BasePlatformTestCase() {
+class LastActivePanelIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var tempDir: Path
     private lateinit var leftPanel: FileManagerPanel
@@ -45,13 +45,7 @@ class LastActivePanelIntegrationTest : BasePlatformTestCase() {
         }
     }
 
-    private fun createPanel(root: Path): FileManagerPanel {
-        val panel = FileManagerPanel(project = project, initialPath = root, otherPanelPathProvider = { root })
-        panel.parentDisposable = parentDisposable
-        panel.restoreState(FileManagerStateService.PanelState(), stateService)
-        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-        return panel
-    }
+    private fun createPanel(root: Path): FileManagerPanel = newPanel(root, parentDisposable, stateService)
 
     fun testActivePanelFallsBackToTheLastActivePanelWhenNeitherHasFocus() {
         stateService.noteFocusOwner(leftPanel.getActiveTab()!!.table)

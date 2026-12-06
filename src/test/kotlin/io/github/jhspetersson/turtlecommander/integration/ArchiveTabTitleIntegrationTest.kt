@@ -8,26 +8,26 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.action.TabContextMenuState
 import io.github.jhspetersson.turtlecommander.action.TabCopyAsNameAction
-import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.action.entriesToCsv
 import io.github.jhspetersson.turtlecommander.action.entriesToJson
 import io.github.jhspetersson.turtlecommander.action.entryFullPath
+import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
 import io.github.jhspetersson.turtlecommander.ui.FileTab
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry
-import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import java.awt.datatransfer.DataFlavor
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 
-class ArchiveTabTitleIntegrationTest : BasePlatformTestCase() {
+class ArchiveTabTitleIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var tempDir: Path
     private lateinit var jarPath: Path
@@ -75,25 +75,7 @@ class ArchiveTabTitleIntegrationTest : BasePlatformTestCase() {
         }
     }
 
-    private fun createPanel(root: Path): FileManagerPanel {
-        val panel = FileManagerPanel(project = project, initialPath = root, otherPanelPathProvider = { root })
-        panel.parentDisposable = parentDisposable
-        panel.restoreState(FileManagerStateService.PanelState(), stateService)
-        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-        return panel
-    }
-
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(100) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(100)
-        }
-        fail("Timed out waiting for $description")
-    }
-
-    private fun tableNames(tab: FileTab): List<String> =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it)?.name }
+    private fun createPanel(root: Path): FileManagerPanel = newPanel(root, parentDisposable, stateService)
 
     private fun openArchiveDirectory(archive: Path, directory: String, marker: String): FileTab {
         leftPanel.openArchiveEntryInNewTab(archive, directory, true)

@@ -4,8 +4,8 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.sun.nio.file.ExtendedOpenOption
+import io.github.jhspetersson.turtlecommander.TurtleIntegrationTestCase
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.service.FileOperationService
 import io.github.jhspetersson.turtlecommander.service.OverwritePolicy
@@ -15,8 +15,6 @@ import io.github.jhspetersson.turtlecommander.ui.FileTab
 import io.github.jhspetersson.turtlecommander.ui.archiveWriteObstacle
 import io.github.jhspetersson.turtlecommander.ui.changeArchiveAndRelist
 import io.github.jhspetersson.turtlecommander.ui.runTransfer
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry
-import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import java.io.IOException
 import java.nio.channels.FileChannel
 import java.nio.file.Files
@@ -25,8 +23,10 @@ import java.nio.file.StandardOpenOption
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 
-class ArchiveInUseIntegrationTest : BasePlatformTestCase() {
+class ArchiveInUseIntegrationTest : TurtleIntegrationTestCase() {
 
     private lateinit var tempDir: Path
     private lateinit var tarPath: Path
@@ -62,24 +62,12 @@ class ArchiveInUseIntegrationTest : BasePlatformTestCase() {
         }
     }
 
-    private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(100) {
-            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-            if (condition()) return
-            Thread.sleep(100)
-        }
-        fail("Timed out waiting for $description")
-    }
-
     private fun settle() {
         repeat(5) {
             PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
             Thread.sleep(50)
         }
     }
-
-    private fun tableNames(tab: FileTab): List<String> =
-        (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it)?.name }
 
     private fun openTar(): FileTab {
         panel.openArchiveEntryInNewTab(tarPath, "keep.txt", false)
