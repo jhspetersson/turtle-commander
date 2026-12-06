@@ -72,10 +72,11 @@ object CombineFilesOperation {
     fun missingPart(directory: Path, baseFileName: String, chunks: List<Path>, recordedParts: Int?): String? {
         val width = chunks.firstOrNull()?.fileName?.toString()?.substringAfterLast('.')?.length
         val next = chunks.size + 1
-        if (recordedParts != null && chunks.size < recordedParts) {
+        if (recordedParts != null) {
+            if (chunks.size >= recordedParts) return null
             return baseFileName + "." + next.toString().padStart(width ?: 3, '0')
         }
-        val laterWidth = Files.newDirectoryStream(directory, "$baseFileName.*").use { stream ->
+        val laterWidth = Files.newDirectoryStream(directory).use { stream ->
             stream.mapNotNull { path ->
                 val name = path.fileName.toString()
                 if (!name.startsWith("$baseFileName.")) return@mapNotNull null

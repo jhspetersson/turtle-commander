@@ -434,4 +434,28 @@ class CombineFilesOperationTest {
         assertEquals(null, CombineFilesOperation.missingPart(dir, "report", chunks, recordedParts = 2))
         assertEquals(null, CombineFilesOperation.missingPart(dir, "report", chunks, recordedParts = null))
     }
+
+    @Test
+    fun `a gap is found in a set whose name has brackets`() {
+        val dir = chunkDir("report[1].001", "report[1].003")
+        val chunks = CombineFilesOperation.findChunkFiles(dir, "report[1]")
+
+        assertEquals("report[1].002", CombineFilesOperation.missingPart(dir, "report[1]", chunks, recordedParts = null))
+    }
+
+    @Test
+    fun `a gap is found in a set whose name is not a valid pattern`() {
+        val dir = chunkDir("report{a.001", "report{a.003")
+        val chunks = CombineFilesOperation.findChunkFiles(dir, "report{a")
+
+        assertEquals("report{a.002", CombineFilesOperation.missingPart(dir, "report{a", chunks, recordedParts = null))
+    }
+
+    @Test
+    fun `a set as long as its checksum file records misses nothing whatever lies beside it`() {
+        val dir = chunkDir("demo.001", "demo.002", "demo.004")
+        val chunks = CombineFilesOperation.findChunkFiles(dir, "demo")
+
+        assertEquals(null, CombineFilesOperation.missingPart(dir, "demo", chunks, recordedParts = 2))
+    }
 }
