@@ -31,6 +31,7 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.StandardOpenOption
 import java.nio.file.Files
 import java.nio.file.Path
+import io.github.jhspetersson.turtlecommander.util.shownSeparator
 
 internal fun FileTab.enterVfs(entry: FileEntry) {
     fileOps.launch { openVfs(entry) }
@@ -309,7 +310,7 @@ internal fun vfsRelativePath(vfs: VirtualFileSystem, path: Path): String {
  * `["C:\dir\archive.zip", "C:\dir\archive.zip\inner.tar"]`.
  */
 internal fun FileTab.buildVfsStackPrefixes(): Pair<String, List<String>> {
-    val separator = if (vfsStack.first().parentPath.toString().contains("\\")) "\\" else "/"
+    val separator = shownSeparator(vfsStack.first().parentPath.toString())
     val prefixes = mutableListOf<String>()
     val sb = StringBuilder()
     for ((i, stackEntry) in vfsStack.withIndex()) {

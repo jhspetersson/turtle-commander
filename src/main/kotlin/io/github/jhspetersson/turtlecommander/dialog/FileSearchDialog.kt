@@ -26,6 +26,9 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.*
 import javax.swing.*
+import io.github.jhspetersson.turtlecommander.util.joinShownPath
+import io.github.jhspetersson.turtlecommander.util.namesBelow
+import io.github.jhspetersson.turtlecommander.util.namesTypedBelow
 
 data class FileSearchCriteria(
     val rootPath: Path,
@@ -46,12 +49,8 @@ data class FileSearchCriteria(
 ) {
     fun shownPath(path: Path): String {
         val shown = shownRoot ?: return path.toString()
-        val below = runCatching { path.takeIf { it.startsWith(rootPath) }?.let { rootPath.relativize(it) } }.getOrNull()
-            ?: return path.toString()
-        val names = below.map { it.toString() }.filter { it.isNotEmpty() }
-        if (names.isEmpty()) return shown
-        val separator = if (shown.contains('\\')) "\\" else "/"
-        return shown.trimEnd('/', '\\') + separator + names.joinToString(separator)
+        val names = namesBelow(rootPath, path) ?: return path.toString()
+        return joinShownPath(shown, names)
     }
 }
 
@@ -667,12 +666,7 @@ class FileSearchDialog(
         }
     }
 
-    private fun belowShownRoot(text: String): List<String>? {
-        val shown = shownRoot?.trimEnd('/', '\\') ?: return null
-        if (text.length <= shown.length || !text.startsWith(shown)) return null
-        if (text[shown.length] != '/' && text[shown.length] != '\\') return null
-        return text.substring(shown.length).split('/', '\\').filter { it.isNotEmpty() }
-    }
+    private fun belowShownRoot(text: String): List<String>? = shownRoot?.let { namesTypedBelow(it, text) }
 
     private fun shownRootChosen(): String? {
         val text = rootField.text.trim()

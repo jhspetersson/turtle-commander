@@ -16,6 +16,8 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.nio.file.Path
+import io.github.jhspetersson.turtlecommander.util.joinShownPath
+import io.github.jhspetersson.turtlecommander.util.namesBelow
 
 private fun resolveEntry(): FileEntry? = FileContextMenuState.clickedEntry
 
@@ -32,13 +34,8 @@ private fun nameLabel(entry: FileEntry?): String =
  */
 internal fun entryFullPath(entry: FileEntry, tab: FileTab?): String =
     if (tab != null && tab.isInsideArchive) {
-        val displayPath = tab.getDisplayPath()
-        val separator = if (displayPath.contains("\\")) "\\" else "/"
-        val below = runCatching {
-            entry.path.takeIf { it.startsWith(tab.currentPath) }
-                ?.let { tab.currentPath.relativize(it).joinToString(separator) }
-        }.getOrNull()
-        displayPath.trimEnd('/', '\\') + separator + (below?.ifEmpty { null } ?: entry.name)
+        val below = namesBelow(tab.currentPath, entry.path)?.ifEmpty { null } ?: listOf(entry.name)
+        joinShownPath(tab.getDisplayPath(), below)
     } else {
         entry.path.toString()
     }
