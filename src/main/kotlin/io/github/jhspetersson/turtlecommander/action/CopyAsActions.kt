@@ -29,11 +29,15 @@ private fun nameLabel(entry: FileEntry?): String =
  * `entry.path` points at a temp-extracted file, so the user-facing path is the
  * tab's display path joined with the entry name instead.
  */
-private fun entryFullPath(entry: FileEntry, tab: FileTab?): String =
+internal fun entryFullPath(entry: FileEntry, tab: FileTab?): String =
     if (tab != null && tab.isInsideArchive) {
         val displayPath = tab.getDisplayPath()
         val separator = if (displayPath.contains("\\")) "\\" else "/"
-        displayPath + separator + entry.name
+        val below = runCatching {
+            entry.path.takeIf { it.startsWith(tab.currentPath) }
+                ?.let { tab.currentPath.relativize(it).joinToString(separator) }
+        }.getOrNull()
+        displayPath.trimEnd('/', '\\') + separator + (below?.ifEmpty { null } ?: entry.name)
     } else {
         entry.path.toString()
     }
@@ -123,9 +127,11 @@ internal fun userGroupOf(entry: FileEntry): String? =
     if (entry.owner.isBlank() || entry.group.isBlank()) null else "${entry.owner}:${entry.group}"
 
 abstract class EntryCopyExportAction(
-    private val format: (List<FileEntry>) -> String,
+    private val format: (List<FileEntry>, (FileEntry) -> String) -> String,
 ) : EdtAction() {
     protected abstract fun targets(e: AnActionEvent): List<FileEntry>
+
+    protected open fun tab(e: AnActionEvent): FileTab? = null
 
     override fun update(e: AnActionEvent) {
         e.presentation.isEnabled = targets(e).isNotEmpty()
@@ -134,7 +140,8 @@ abstract class EntryCopyExportAction(
     override fun actionPerformed(e: AnActionEvent) {
         val entries = targets(e)
         if (entries.isEmpty()) return
-        CopyPasteManager.copyTextToClipboard(format(entries))
+        val tab = tab(e)
+        CopyPasteManager.copyTextToClipboard(format(entries) { entryFullPath(it, tab) })
     }
 }
 
@@ -174,12 +181,14 @@ class CopyAsUserGroupAction : EntryCopyAttributeAction({ userGroupOf(it) }) {
     override fun entry(): FileEntry? = resolveEntry()
 }
 
-class CopyAsCsvAction : EntryCopyExportAction({ entriesToCsv(it, exportColumnIds()) }) {
+class CopyAsCsvAction : EntryCopyExportAction({ entries, pathOf -> entriesToCsv(entries, exportColumnIds(), pathOf) }) {
     override fun targets(e: AnActionEvent): List<FileEntry> = collectTargetEntries(resolveTab(e))
+    override fun tab(e: AnActionEvent): FileTab? = resolveTab(e)
 }
 
-class CopyAsJsonAction : EntryCopyExportAction({ entriesToJson(it, exportColumnIds()) }) {
+class CopyAsJsonAction : EntryCopyExportAction({ entries, pathOf -> entriesToJson(entries, exportColumnIds(), pathOf) }) {
     override fun targets(e: AnActionEvent): List<FileEntry> = collectTargetEntries(resolveTab(e))
+    override fun tab(e: AnActionEvent): FileTab? = resolveTab(e)
 }
 
 /**
@@ -219,9 +228,13 @@ internal fun exportColumnIds(): List<String> = listOf("Filename", "Path") + visi
  * of a directory or a date that isn't recorded). Mirrors the panel's split of
  * Name vs. Ext so the export matches what the user sees.
  */
-internal fun columnValue(entry: FileEntry, columnId: String): Any? = when (columnId) {
+internal fun columnValue(
+    entry: FileEntry,
+    columnId: String,
+    pathOf: (FileEntry) -> String = { it.path.toString() },
+): Any? = when (columnId) {
     "Filename" -> entry.name
-    "Path" -> entry.path.toString()
+    "Path" -> pathOf(entry)
     "Name" -> when {
         entry.isDirectory -> entry.name
         !entry.name.contains('.') || entry.name.startsWith('.') -> entry.name
@@ -243,7 +256,11 @@ internal fun columnValue(entry: FileEntry, columnId: String): Any? = when (colum
     else -> ""
 }
 
-internal fun entriesToCsv(entries: List<FileEntry>, columns: List<String>): String {
+internal fun entriesToCsv(
+    entries: List<FileEntry>,
+    columns: List<String>,
+    pathOf: (FileEntry) -> String = { it.path.toString() },
+): String {
     val sb = StringBuilder()
     columns.forEachIndexed { i, id ->
         if (i > 0) sb.append(',')
@@ -253,7 +270,7 @@ internal fun entriesToCsv(entries: List<FileEntry>, columns: List<String>): Stri
     for (entry in entries) {
         columns.forEachIndexed { i, id ->
             if (i > 0) sb.append(',')
-            when (val value = columnValue(entry, id)) {
+            when (val value = columnValue(entry, id, pathOf)) {
                 null -> {} // empty cell
                 is Long -> sb.append(value.toString())
                 else -> sb.append(csvField(value.toString()))
@@ -264,7 +281,11 @@ internal fun entriesToCsv(entries: List<FileEntry>, columns: List<String>): Stri
     return sb.toString()
 }
 
-internal fun entriesToJson(entries: List<FileEntry>, columns: List<String>): String {
+internal fun entriesToJson(
+    entries: List<FileEntry>,
+    columns: List<String>,
+    pathOf: (FileEntry) -> String = { it.path.toString() },
+): String {
     val keys = columns.map { jsonKeyFor(it) }
     val sb = StringBuilder()
     sb.append("[\n")
@@ -272,7 +293,7 @@ internal fun entriesToJson(entries: List<FileEntry>, columns: List<String>): Str
         sb.append("  {\n")
         columns.forEachIndexed { i, id ->
             sb.append("    ").append(jsonString(keys[i])).append(": ")
-            when (val value = columnValue(entry, id)) {
+            when (val value = columnValue(entry, id, pathOf)) {
                 null -> sb.append("null")
                 is Long -> sb.append(value.toString())
                 else -> sb.append(jsonString(value.toString()))
@@ -418,11 +439,11 @@ class SearchCopyAsUserGroupAction : EntryCopyAttributeAction({ userGroupOf(it) }
     override fun entry(): FileEntry? = SearchContextMenuState.clickedEntry
 }
 
-class SearchCopyAsCsvAction : EntryCopyExportAction({ entriesToCsv(it, exportColumnIds()) }) {
+class SearchCopyAsCsvAction : EntryCopyExportAction({ entries, pathOf -> entriesToCsv(entries, exportColumnIds(), pathOf) }) {
     override fun targets(e: AnActionEvent): List<FileEntry> = collectSearchTargetEntries()
 }
 
-class SearchCopyAsJsonAction : EntryCopyExportAction({ entriesToJson(it, exportColumnIds()) }) {
+class SearchCopyAsJsonAction : EntryCopyExportAction({ entries, pathOf -> entriesToJson(entries, exportColumnIds(), pathOf) }) {
     override fun targets(e: AnActionEvent): List<FileEntry> = collectSearchTargetEntries()
 }
 

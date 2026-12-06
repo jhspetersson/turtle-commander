@@ -11,6 +11,10 @@ import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.jhspetersson.turtlecommander.action.TabContextMenuState
 import io.github.jhspetersson.turtlecommander.action.TabCopyAsNameAction
+import io.github.jhspetersson.turtlecommander.model.FileEntry
+import io.github.jhspetersson.turtlecommander.action.entriesToCsv
+import io.github.jhspetersson.turtlecommander.action.entriesToJson
+import io.github.jhspetersson.turtlecommander.action.entryFullPath
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
@@ -159,5 +163,26 @@ class ArchiveTabTitleIntegrationTest : BasePlatformTestCase() {
         openArchiveDirectory(jarPath, "com/example", "Foo.class")
 
         assertEquals("example", copyTabName())
+    }
+
+    private fun exportedPath(tab: FileTab, name: String, export: (List<FileEntry>, List<String>, (FileEntry) -> String) -> String): String {
+        val entry = (0 until tab.tableModel.rowCount).mapNotNull { tab.tableModel.getEntryAt(it) }.first { it.name == name }
+        return export(listOf(entry), listOf("Path")) { entryFullPath(it, tab) }
+    }
+
+    fun testCsvPathColumnInsideAZipIsTheShownPath() {
+        val tab = openArchiveDirectory(jarPath, "com/example", "Foo.class")
+        val shown = listOf(jarPath.toString(), "com", "example", "Foo.class").joinToString(java.io.File.separator)
+
+        assertEquals(shown, exportedPath(tab, "Foo.class", ::entriesToCsv).trim().lines().last())
+    }
+
+    fun testJsonPathInsideATarIsTheShownPath() {
+        val tab = openArchiveDirectory(tarPath, "com/example", "Foo.class")
+        val shown = listOf(tarPath.toString(), "com", "example", "Foo.class").joinToString(java.io.File.separator)
+
+        val json = exportedPath(tab, "Foo.class", ::entriesToJson)
+
+        assertTrue(json, json.contains("\"" + shown.replace("\\", "\\\\") + "\""))
     }
 }

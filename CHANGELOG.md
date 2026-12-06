@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Copy as CSV and JSON inside an archive export the shown path
 - Color rules apply their font style and size
 - Partly styled command-bar buttons keep the rest of their own font
 - Multi-rename handles very long file names
