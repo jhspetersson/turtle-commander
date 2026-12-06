@@ -4,7 +4,6 @@ import io.github.jhspetersson.turtlecommander.util.DriveLabels
 import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
 import com.intellij.notification.NotificationAction
-import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.AnActionEvent
@@ -74,6 +73,7 @@ import javax.swing.table.TableColumn
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreeSelectionModel
+import io.github.jhspetersson.turtlecommander.util.turtleNotification
 
 class FileTab(
     internal val project: Project,
@@ -2020,9 +2020,7 @@ class FileTab(
      * download page, so the fix is one click away instead of buried in the message text.
      */
     internal fun fileErrorNotification(content: String, error: Throwable? = null) {
-        val notification = NotificationGroupManager.getInstance()
-            .getNotificationGroup("Turtle Commander")
-            .createNotification(content, NotificationType.ERROR)
+        val notification = turtleNotification(content, NotificationType.ERROR)
         if (generateSequence(error) { it.cause }.any { it is System7zUnavailableException }) {
             notification.addAction(NotificationAction.createSimpleExpiring("Download 7-Zip") {
                 BrowserUtil.browse(System7z.DOWNLOAD_URL)

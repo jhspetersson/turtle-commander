@@ -2,7 +2,6 @@ package io.github.jhspetersson.turtlecommander.ui
 
 import com.intellij.execution.process.CapturingProcessAdapter
 import com.intellij.execution.process.OSProcessHandler
-import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
@@ -24,6 +23,7 @@ import javax.swing.BorderFactory
 import javax.swing.JPanel
 import javax.swing.JTextField
 import javax.swing.event.DocumentEvent
+import io.github.jhspetersson.turtlecommander.util.notifyTurtle
 
 /**
  * Bottom command line shared by both panels. Hidden until [activate]d (by the Execute Command
@@ -240,10 +240,7 @@ class CommandInputBar(
     }
 
     private fun notifyError(content: String) {
-        NotificationGroupManager.getInstance()
-            .getNotificationGroup("Turtle Commander")
-            .createNotification(content, NotificationType.ERROR)
-            .notify(project)
+        notifyTurtle(project, content, NotificationType.ERROR)
     }
 
     private companion object {

@@ -8,7 +8,6 @@ import com.intellij.execution.process.OSProcessHandler
 import com.intellij.ide.actions.RevealFileAction
 import com.intellij.ide.util.DeleteHandler
 import com.intellij.notification.NotificationAction.createSimpleExpiring
-import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.WriteAction
@@ -36,8 +35,8 @@ import io.github.jhspetersson.turtlecommander.util.countFiles
 import io.github.jhspetersson.turtlecommander.util.fileErrorMessage
 import io.github.jhspetersson.turtlecommander.util.formatSize
 import io.github.jhspetersson.turtlecommander.util.isPipeOrDevice
+import io.github.jhspetersson.turtlecommander.util.withUninterruptedProgress
 import io.github.jhspetersson.turtlecommander.util.stagingSibling
-import io.github.jhspetersson.turtlecommander.util.withIndicatorProgress
 import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
 import io.github.jhspetersson.turtlecommander.vfs.SharedVfsRegistry
 import io.github.jhspetersson.turtlecommander.vfs.VfsEditEntry
@@ -58,6 +57,8 @@ import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
+import io.github.jhspetersson.turtlecommander.util.notifyTurtle
+import io.github.jhspetersson.turtlecommander.util.turtleNotification
 
 internal fun FileTab.performCopy() {
     val otherTab = getOtherPanelTab()
@@ -173,90 +174,88 @@ internal fun FileTab.runTransfer(
     val destinationArchive = archiveStackOwning(destination)
     val sourceArchive = if (changesSources) sources.firstOrNull()?.let { archiveStackOwning(it) } else null
     fileOps.launch {
-        withIndicatorProgress(project, taskTitle) { indicator ->
-            withContext(NonCancellable) {
-                val refusal = listOfNotNull(destinationArchive, sourceArchive).firstNotNullOfOrNull { archiveWriteRefusal(it) }
-                if (refusal != null) {
-                    fileErrorNotification("Failed to $errorVerb: ${fileErrorMessage(refusal)}", refusal)
-                    return@withContext
+        withUninterruptedProgress(project, taskTitle) { indicator ->
+            val refusal = listOfNotNull(destinationArchive, sourceArchive).firstNotNullOfOrNull { archiveWriteRefusal(it) }
+            if (refusal != null) {
+                fileErrorNotification("Failed to $errorVerb: ${fileErrorMessage(refusal)}", refusal)
+                return@withUninterruptedProgress
+            }
+            val movable = if (changesSources && destinationArchive != null) {
+                val backing = destinationArchive.flatMap { listOf(it.vfs.archivePath, it.parentPath) }
+                val (own, others) = withContext(Dispatchers.IO) {
+                    sources.partition { source -> backing.any { targetIsInsideSource(source, it) } }
                 }
-                val movable = if (changesSources && destinationArchive != null) {
-                    val backing = destinationArchive.flatMap { listOf(it.vfs.archivePath, it.parentPath) }
-                    val (own, others) = withContext(Dispatchers.IO) {
-                        sources.partition { source -> backing.any { targetIsInsideSource(source, it) } }
-                    }
-                    own.forEach { fileErrorNotification("Cannot $errorVerb \"${it.fileName}\" into itself") }
-                    others
+                own.forEach { fileErrorNotification("Cannot $errorVerb \"${it.fileName}\" into itself") }
+                others
+            } else {
+                sources
+            }
+            if (movable.isEmpty()) return@withUninterruptedProgress
+            indicator.text = "Counting files..."
+            val totalFiles = countFiles(movable, traverseJunctions) { indicator.isCanceled }
+            indicator.isIndeterminate = false
+
+            withLocks(transferWriteLocks(movable + listOf(destination))) {
+                val held = holdArchives(listOfNotNull(destinationArchive, sourceArchive))
+                val keptSources = if (changesSources && destinationArchive != null) {
+                    KeptSources(destinationArchive.last().vfs)
                 } else {
-                    sources
+                    null
                 }
-                if (movable.isEmpty()) return@withContext
-                indicator.text = "Counting files..."
-                val totalFiles = countFiles(movable, traverseJunctions) { indicator.isCanceled }
-                indicator.isIndeterminate = false
-
-                withLocks(transferWriteLocks(movable + listOf(destination))) {
-                    val held = holdArchives(listOfNotNull(destinationArchive, sourceArchive))
-                    val keptSources = if (changesSources && destinationArchive != null) {
-                        KeptSources(destinationArchive.last().vfs)
-                    } else {
-                        null
+                val transfer: TransferOp = if (keptSources == null) {
+                    op
+                } else {
+                    { from, to, policy, onProgress, onOverwriteConfirm, onError, isCancelled ->
+                        fileOps.moveFilesWithProgress(from, to, policy, onProgress, onOverwriteConfirm, onError, isCancelled, keptSources)
                     }
-                    val transfer: TransferOp = if (keptSources == null) {
-                        op
-                    } else {
-                        { from, to, policy, onProgress, onOverwriteConfirm, onError, isCancelled ->
-                            fileOps.moveFilesWithProgress(from, to, policy, onProgress, onOverwriteConfirm, onError, isCancelled, keptSources)
-                        }
-                    }
-                    try {
-                        transfer(
-                            movable,
-                            destination,
-                            initialPolicy,
-                            { count, name ->
-                                indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
-                                indicator.text = "$progressVerb $count / $totalFiles"
-                                indicator.text2 = name
-                            },
-                            { path -> askOverwriteConfirm(path) },
-                            { path, error ->
-                                fileErrorNotification("Failed to $errorVerb ${path.fileName}: ${fileErrorMessage(error)}")
-                            },
-                            { indicator.isCanceled },
-                        )
-                    } finally {
-                        withContext(Dispatchers.IO) { releaseArchives(held) }
-                    }
-                    if (destinationArchive != null) {
-                        val saved = withContext(Dispatchers.IO) { saveArchiveStackLocked(destinationArchive) }
-                        if (keptSources != null && !keptSources.isEmpty) {
-                            if (saved) {
-                                val failures = withContext(Dispatchers.IO) { keptSources.removeSources() }
-                                movable.map { OpenVfsRegistry.livePath(it) }.forEach { source ->
-                                    fileOps.invalidateListingCacheUnder(source)
-                                    source.parent?.let { fileOps.invalidateListingCache(it) }
-                                }
-                                failures.firstOrNull()?.let { (path, error) ->
-                                    fileErrorNotification(
-                                        "${failures.size} item(s) were left where they came from, " +
-                                            "including ${path.fileName}: ${fileErrorMessage(error)}",
-                                    )
-                                }
-                            } else {
-                                withContext(Dispatchers.IO) { keptSources.removeCopies() }
-                                fileErrorNotification("Nothing was moved: the files are still where they came from")
+                }
+                try {
+                    transfer(
+                        movable,
+                        destination,
+                        initialPolicy,
+                        { count, name ->
+                            indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
+                            indicator.text = "$progressVerb $count / $totalFiles"
+                            indicator.text2 = name
+                        },
+                        { path -> askOverwriteConfirm(path) },
+                        { path, error ->
+                            fileErrorNotification("Failed to $errorVerb ${path.fileName}: ${fileErrorMessage(error)}")
+                        },
+                        { indicator.isCanceled },
+                    )
+                } finally {
+                    withContext(Dispatchers.IO) { releaseArchives(held) }
+                }
+                if (destinationArchive != null) {
+                    val saved = withContext(Dispatchers.IO) { saveArchiveStackLocked(destinationArchive) }
+                    if (keptSources != null && !keptSources.isEmpty) {
+                        if (saved) {
+                            val failures = withContext(Dispatchers.IO) { keptSources.removeSources() }
+                            movable.map { OpenVfsRegistry.livePath(it) }.forEach { source ->
+                                fileOps.invalidateListingCacheUnder(source)
+                                source.parent?.let { fileOps.invalidateListingCache(it) }
                             }
+                            failures.firstOrNull()?.let { (path, error) ->
+                                fileErrorNotification(
+                                    "${failures.size} item(s) were left where they came from, " +
+                                        "including ${path.fileName}: ${fileErrorMessage(error)}",
+                                )
+                            }
+                        } else {
+                            withContext(Dispatchers.IO) { keptSources.removeCopies() }
+                            fileErrorNotification("Nothing was moved: the files are still where they came from")
                         }
                     }
                 }
-                destinationArchive?.let { SharedVfsRegistry.notifyMutated(it.first().vfs) }
+            }
+            destinationArchive?.let { SharedVfsRegistry.notifyMutated(it.first().vfs) }
 
-                onTransferFinished?.invoke()
-                refreshAfterVfsChange()
-                withContext(Dispatchers.EDT) {
-                    onRefreshOtherPanel()
-                }
+            onTransferFinished?.invoke()
+            refreshAfterVfsChange()
+            withContext(Dispatchers.EDT) {
+                onRefreshOtherPanel()
             }
         }
     }
@@ -332,42 +331,40 @@ internal fun FileTab.performDelete(forcePermanent: Boolean = false) {
     val taskTitle = if (useRecycleBin) "Moving files to Recycle Bin" else "Deleting files"
     val progressVerb = if (useRecycleBin) "Moving" else "Deleting"
     fileOps.launch {
-        withIndicatorProgress(project, taskTitle) { indicator ->
-            withContext(NonCancellable) {
-                // Recycle-bin mode moves each top-level path to the trash in a single
-                // OS call and the service ticks once per path, so the denominator is
-                // the path count — countFiles' recursive total would leave the bar
-                // stuck near zero, and the tree walk itself would be wasted work.
-                val totalFiles = if (useRecycleBin) {
-                    sourcePaths.size
-                } else {
-                    indicator.text = "Counting files..."
-                    countFiles(sourcePaths, traverseJunctions = false) { indicator.isCanceled }
-                }
-                indicator.isIndeterminate = false
+        withUninterruptedProgress(project, taskTitle) { indicator ->
+            // Recycle-bin mode moves each top-level path to the trash in a single
+            // OS call and the service ticks once per path, so the denominator is
+            // the path count — countFiles' recursive total would leave the bar
+            // stuck near zero, and the tree walk itself would be wasted work.
+            val totalFiles = if (useRecycleBin) {
+                sourcePaths.size
+            } else {
+                indicator.text = "Counting files..."
+                countFiles(sourcePaths, traverseJunctions = false) { indicator.isCanceled }
+            }
+            indicator.isIndeterminate = false
 
-                try {
-                    changeArchiveAndRelist {
-                        fileOps.deleteFilesWithProgress(
-                            paths = sourcePaths,
-                            onProgress = { count, name ->
-                                indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
-                                indicator.text = "$progressVerb $count / $totalFiles"
-                                indicator.text2 = name
-                            },
-                            onError = { path, error ->
-                                fileErrorNotification("Failed to delete ${path.fileName}: ${fileErrorMessage(error)}")
-                            },
-                            isCancelled = { indicator.isCanceled },
-                            useRecycleBin = useRecycleBin,
-                        )
-                    }
-                } catch (e: IOException) {
-                    fileErrorNotification("Delete failed: ${fileErrorMessage(e)}", e)
+            try {
+                changeArchiveAndRelist {
+                    fileOps.deleteFilesWithProgress(
+                        paths = sourcePaths,
+                        onProgress = { count, name ->
+                            indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
+                            indicator.text = "$progressVerb $count / $totalFiles"
+                            indicator.text2 = name
+                        },
+                        onError = { path, error ->
+                            fileErrorNotification("Failed to delete ${path.fileName}: ${fileErrorMessage(error)}")
+                        },
+                        isCancelled = { indicator.isCanceled },
+                        useRecycleBin = useRecycleBin,
+                    )
                 }
-                withContext(Dispatchers.EDT) {
-                    onRefreshOtherPanel()
-                }
+            } catch (e: IOException) {
+                fileErrorNotification("Delete failed: ${fileErrorMessage(e)}", e)
+            }
+            withContext(Dispatchers.EDT) {
+                onRefreshOtherPanel()
             }
         }
     }
@@ -579,48 +576,44 @@ internal fun FileTab.performSplitFile() {
             }
             if (!overwrite) return@launch
         }
-        withIndicatorProgress(project, "Splitting ${entry.name}") { indicator ->
-            withContext(NonCancellable) {
-                indicator.isIndeterminate = false
-                try {
-                    val totalChunks = withContext(Dispatchers.IO) {
-                        SplitFileOperation.split(
-                            sourceFile = entry.path,
-                            targetDirectory = targetDir,
-                            chunkSize = chunkSize,
-                            parts = parts,
-                            onProgress = { chunkIndex, totalChunks, bytesWritten, totalBytes ->
-                                indicator.fraction = if (totalBytes > 0) bytesWritten.toDouble() / totalBytes else 1.0
-                                indicator.text = "Writing chunk $chunkIndex of $totalChunks"
-                                indicator.text2 = "${formatSize(bytesWritten)} / ${formatSize(totalBytes)}"
-                            },
-                            isCancelled = { indicator.isCanceled },
-                        )
-                    }
-
-                    if (!indicator.isCanceled) {
-                        NotificationGroupManager.getInstance()
-                            .getNotificationGroup("Turtle Commander")
-                            .createNotification(
-                                "File split complete",
-                                "${entry.name} split into $totalChunks parts",
-                                NotificationType.INFORMATION,
-                            )
-                            .notify(project)
-                    }
-                } catch (e: Exception) {
-                    if (!indicator.isCanceled) {
-                        fileErrorNotification("Failed to split ${entry.name}: ${e.message}")
-                    }
+        withUninterruptedProgress(project, "Splitting ${entry.name}") { indicator ->
+            indicator.isIndeterminate = false
+            try {
+                val totalChunks = withContext(Dispatchers.IO) {
+                    SplitFileOperation.split(
+                        sourceFile = entry.path,
+                        targetDirectory = targetDir,
+                        chunkSize = chunkSize,
+                        parts = parts,
+                        onProgress = { chunkIndex, totalChunks, bytesWritten, totalBytes ->
+                            indicator.fraction = if (totalBytes > 0) bytesWritten.toDouble() / totalBytes else 1.0
+                            indicator.text = "Writing chunk $chunkIndex of $totalChunks"
+                            indicator.text2 = "${formatSize(bytesWritten)} / ${formatSize(totalBytes)}"
+                        },
+                        isCancelled = { indicator.isCanceled },
+                    )
                 }
 
-                // Chunks + .crc file are written into targetDir; invalidate so
-                // whichever panel lands on it doesn't serve a stale listing.
-                fileOps.invalidateListingCache(targetDir)
-                refreshAfterVfsChange()
-                withContext(Dispatchers.EDT) {
-                    onRefreshOtherPanel()
+                if (!indicator.isCanceled) {
+                    notifyTurtle(
+                        project,
+                        "${entry.name} split into $totalChunks parts",
+                        NotificationType.INFORMATION,
+                        "File split complete",
+                    )
                 }
+            } catch (e: Exception) {
+                if (!indicator.isCanceled) {
+                    fileErrorNotification("Failed to split ${entry.name}: ${e.message}")
+                }
+            }
+
+            // Chunks + .crc file are written into targetDir; invalidate so
+            // whichever panel lands on it doesn't serve a stale listing.
+            fileOps.invalidateListingCache(targetDir)
+            refreshAfterVfsChange()
+            withContext(Dispatchers.EDT) {
+                onRefreshOtherPanel()
             }
         }
     }
@@ -697,49 +690,45 @@ internal fun FileTab.performCombineFiles() {
             if (!overwrite) return@launch
         }
 
-        withIndicatorProgress(project, "Combining $finalTargetFileName") { indicator ->
-            withContext(NonCancellable) {
-                indicator.isIndeterminate = false
-                try {
-                    withContext(Dispatchers.IO) {
-                        CombineFilesOperation.combine(
-                            chunkFiles = chunkFiles,
-                            targetFile = targetFile,
-                            expectedSize = crcInfo?.size,
-                            expectedCrc32 = crcInfo?.crc32,
-                            onProgress = { chunkIndex, totalChunks, bytesWritten, totalBytes ->
-                                indicator.fraction = if (totalBytes > 0) bytesWritten.toDouble() / totalBytes else 1.0
-                                indicator.text = "Reading chunk $chunkIndex of $totalChunks"
-                                indicator.text2 = "${formatSize(bytesWritten)} / ${formatSize(totalBytes)}"
-                            },
-                            isCancelled = { indicator.isCanceled },
-                        )
-                    }
-
-                    if (!indicator.isCanceled) {
-                        NotificationGroupManager.getInstance()
-                            .getNotificationGroup("Turtle Commander")
-                            .createNotification(
-                                "File combine complete",
-                                "$finalTargetFileName assembled from ${chunkFiles.size} parts" +
-                                    if (hasCrc) " (CRC verified)" else "",
-                                NotificationType.INFORMATION,
-                            )
-                            .notify(project)
-                    }
-                } catch (e: Exception) {
-                    if (!indicator.isCanceled) {
-                        fileErrorNotification("Failed to combine files: ${e.message}")
-                    }
+        withUninterruptedProgress(project, "Combining $finalTargetFileName") { indicator ->
+            indicator.isIndeterminate = false
+            try {
+                withContext(Dispatchers.IO) {
+                    CombineFilesOperation.combine(
+                        chunkFiles = chunkFiles,
+                        targetFile = targetFile,
+                        expectedSize = crcInfo?.size,
+                        expectedCrc32 = crcInfo?.crc32,
+                        onProgress = { chunkIndex, totalChunks, bytesWritten, totalBytes ->
+                            indicator.fraction = if (totalBytes > 0) bytesWritten.toDouble() / totalBytes else 1.0
+                            indicator.text = "Reading chunk $chunkIndex of $totalChunks"
+                            indicator.text2 = "${formatSize(bytesWritten)} / ${formatSize(totalBytes)}"
+                        },
+                        isCancelled = { indicator.isCanceled },
+                    )
                 }
 
-                // The combined file is created in targetDir — invalidate so
-                // either panel sees it on refresh.
-                fileOps.invalidateListingCache(targetDir)
-                refreshAfterVfsChange()
-                withContext(Dispatchers.EDT) {
-                    onRefreshOtherPanel()
+                if (!indicator.isCanceled) {
+                    notifyTurtle(
+                        project,
+                        "$finalTargetFileName assembled from ${chunkFiles.size} parts" +
+                                if (hasCrc) " (CRC verified)" else "",
+                        NotificationType.INFORMATION,
+                        "File combine complete",
+                    )
                 }
+            } catch (e: Exception) {
+                if (!indicator.isCanceled) {
+                    fileErrorNotification("Failed to combine files: ${e.message}")
+                }
+            }
+
+            // The combined file is created in targetDir — invalidate so
+            // either panel sees it on refresh.
+            fileOps.invalidateListingCache(targetDir)
+            refreshAfterVfsChange()
+            withContext(Dispatchers.EDT) {
+                onRefreshOtherPanel()
             }
         }
     }
@@ -791,92 +780,90 @@ internal fun FileTab.performPack() {
             }
         }
 
-        withIndicatorProgress(project, "Packing files") { indicator ->
-            withContext(NonCancellable) {
-                indicator.text = "Counting files..."
-                val totalFiles = countFiles(sourcePaths) { indicator.isCanceled }
-                indicator.isIndeterminate = false
+        withUninterruptedProgress(project, "Packing files") { indicator ->
+            indicator.text = "Counting files..."
+            val totalFiles = countFiles(sourcePaths) { indicator.isCanceled }
+            indicator.isIndeterminate = false
 
-                val work: suspend () -> Unit = {
-                    val failedPaths = ConcurrentHashMap.newKeySet<Path>()
-                    try {
-                        val packedCount = when (format) {
-                            ArchiveFormat.ZIP -> archiveService.packZip(
-                                finalArchivePath, sourcePaths, appendToExisting,
-                                onProgress = { count, name ->
-                                    indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
-                                    indicator.text = "Packing $count / $totalFiles"
-                                    indicator.text2 = name
-                                },
-                                onError = { path, error ->
-                                    failedPaths.add(path)
-                                    fileErrorNotification("Failed to pack ${path.fileName}: ${fileErrorMessage(error)}")
-                                },
-                                isCancelled = { indicator.isCanceled },
-                            )
-                            ArchiveFormat.TAR_GZ -> archiveService.packTarGz(
-                                finalArchivePath, sourcePaths,
-                                onProgress = { count, name ->
-                                    indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
-                                    indicator.text = "Packing $count / $totalFiles"
-                                    indicator.text2 = name
-                                },
-                                onError = { path, error ->
-                                    failedPaths.add(path)
-                                    fileErrorNotification("Failed to pack ${path.fileName}: ${fileErrorMessage(error)}")
-                                },
-                                isCancelled = { indicator.isCanceled },
-                            )
-                        }
-
-                        if (!indicator.isCanceled && deleteAfterPacking && (packedCount > 0 || failedPaths.isEmpty())) {
-                            val deletablePaths = sourcesSafeToDelete(sourcePaths, failedPaths)
-                            val keptCount = sourcePaths.size - deletablePaths.size
-                            if (keptCount > 0) {
-                                fileErrorNotification(
-                                    "Kept $keptCount source ${if (keptCount == 1) "item" else "items"} " +
-                                        "that failed to pack completely",
-                                )
-                            }
-                            if (deletablePaths.isNotEmpty()) {
-                                indicator.fraction = 0.0
-                                indicator.text = "Deleting source files..."
-
-                                fileOps.deleteFilesWithProgress(
-                                    paths = deletablePaths,
-                                    onProgress = { count, name ->
-                                        indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
-                                        indicator.text = "Deleting $count / $totalFiles"
-                                        indicator.text2 = name
-                                    },
-                                    onError = { path, error ->
-                                        fileErrorNotification("Failed to delete ${path.fileName}: ${fileErrorMessage(error)}")
-                                    },
-                                    isCancelled = { indicator.isCanceled },
-                                )
-                            }
-                        }
-                    } catch (e: Exception) {
-                        fileErrorNotification("Packing failed: ${fileErrorMessage(e)}")
-                    }
-                }
-                if (position != null) {
-                    try {
-                        changeArchiveAndRelist(
-                            position,
-                            checkWritable = deleteAfterPacking,
-                            holdArchive = deleteAfterPacking,
-                            change = work,
+            val work: suspend () -> Unit = {
+                val failedPaths = ConcurrentHashMap.newKeySet<Path>()
+                try {
+                    val packedCount = when (format) {
+                        ArchiveFormat.ZIP -> archiveService.packZip(
+                            finalArchivePath, sourcePaths, appendToExisting,
+                            onProgress = { count, name ->
+                                indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
+                                indicator.text = "Packing $count / $totalFiles"
+                                indicator.text2 = name
+                            },
+                            onError = { path, error ->
+                                failedPaths.add(path)
+                                fileErrorNotification("Failed to pack ${path.fileName}: ${fileErrorMessage(error)}")
+                            },
+                            isCancelled = { indicator.isCanceled },
                         )
-                    } catch (e: IOException) {
-                        fileErrorNotification("Packing failed: ${fileErrorMessage(e)}", e)
+                        ArchiveFormat.TAR_GZ -> archiveService.packTarGz(
+                            finalArchivePath, sourcePaths,
+                            onProgress = { count, name ->
+                                indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
+                                indicator.text = "Packing $count / $totalFiles"
+                                indicator.text2 = name
+                            },
+                            onError = { path, error ->
+                                failedPaths.add(path)
+                                fileErrorNotification("Failed to pack ${path.fileName}: ${fileErrorMessage(error)}")
+                            },
+                            isCancelled = { indicator.isCanceled },
+                        )
                     }
-                } else {
-                    work()
-                }
 
-                refreshPanelsAfterPack(finalArchivePath, relistSelf = position == null)
+                    if (!indicator.isCanceled && deleteAfterPacking && (packedCount > 0 || failedPaths.isEmpty())) {
+                        val deletablePaths = sourcesSafeToDelete(sourcePaths, failedPaths)
+                        val keptCount = sourcePaths.size - deletablePaths.size
+                        if (keptCount > 0) {
+                            fileErrorNotification(
+                                "Kept $keptCount source ${if (keptCount == 1) "item" else "items"} " +
+                                    "that failed to pack completely",
+                            )
+                        }
+                        if (deletablePaths.isNotEmpty()) {
+                            indicator.fraction = 0.0
+                            indicator.text = "Deleting source files..."
+
+                            fileOps.deleteFilesWithProgress(
+                                paths = deletablePaths,
+                                onProgress = { count, name ->
+                                    indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
+                                    indicator.text = "Deleting $count / $totalFiles"
+                                    indicator.text2 = name
+                                },
+                                onError = { path, error ->
+                                    fileErrorNotification("Failed to delete ${path.fileName}: ${fileErrorMessage(error)}")
+                                },
+                                isCancelled = { indicator.isCanceled },
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    fileErrorNotification("Packing failed: ${fileErrorMessage(e)}")
+                }
             }
+            if (position != null) {
+                try {
+                    changeArchiveAndRelist(
+                        position,
+                        checkWritable = deleteAfterPacking,
+                        holdArchive = deleteAfterPacking,
+                        change = work,
+                    )
+                } catch (e: IOException) {
+                    fileErrorNotification("Packing failed: ${fileErrorMessage(e)}", e)
+                }
+            } else {
+                work()
+            }
+
+            refreshPanelsAfterPack(finalArchivePath, relistSelf = position == null)
         }
     }
 }
@@ -981,62 +968,60 @@ internal fun FileTab.extractArchives(archivePaths: List<Path>, destination: Path
     val destinationArchive = archiveStackOwning(destination)
 
     fileOps.launch {
-        withIndicatorProgress(project, "Extracting files") { indicator ->
-            withContext(NonCancellable) {
-                val refusal = destinationArchive?.let { archiveWriteRefusal(it) }
-                if (refusal != null) {
-                    fileErrorNotification("Failed to extract: ${fileErrorMessage(refusal)}", refusal)
-                    return@withContext
-                }
-                val openProgress = VfsOpenProgress.fromIndicator(indicator)
+        withUninterruptedProgress(project, "Extracting files") { indicator ->
+            val refusal = destinationArchive?.let { archiveWriteRefusal(it) }
+            if (refusal != null) {
+                fileErrorNotification("Failed to extract: ${fileErrorMessage(refusal)}", refusal)
+                return@withUninterruptedProgress
+            }
+            val openProgress = VfsOpenProgress.fromIndicator(indicator)
 
-                withLocks(transferWriteLocks(archivePaths + listOf(destination))) {
-                    val held = holdArchives(listOfNotNull(destinationArchive))
-                    try {
-                        for (archivePath in archivePaths) {
-                            if (indicator.isCanceled) break
+            withLocks(transferWriteLocks(archivePaths + listOf(destination))) {
+                val held = holdArchives(listOfNotNull(destinationArchive))
+                try {
+                    for (archivePath in archivePaths) {
+                        if (indicator.isCanceled) break
 
-                            indicator.isIndeterminate = true
-                            indicator.text = "Opening ${archivePath.fileName}..."
-                            var totalEntries = 0
+                        indicator.isIndeterminate = true
+                        indicator.text = "Opening ${archivePath.fileName}..."
+                        var totalEntries = 0
 
-                            archiveService.extractArchiveWithProgress(
-                                archivePath = archivePath,
-                                destination = destination,
-                                initialPolicy = initialPolicy,
-                                onProgress = { count, name ->
-                                    indicator.fraction = if (totalEntries > 0) count.toDouble() / totalEntries else 1.0
-                                    indicator.text = "Extracting $count / $totalEntries"
-                                    indicator.text2 = name
-                                },
-                                onOverwriteConfirm = { path ->
-                                    askOverwriteConfirm(path)
-                                },
-                                onError = { path, error ->
-                                    fileErrorNotification("Failed to extract ${path.fileName}: ${fileErrorMessage(error)}", error)
-                                },
-                                isCancelled = { indicator.isCanceled },
-                                openProgress = openProgress,
-                                onTotal = { total ->
-                                    totalEntries = total
-                                    indicator.isIndeterminate = false
-                                },
-                            )
-                        }
-                    } finally {
-                        withContext(Dispatchers.IO) { releaseArchives(held) }
+                        archiveService.extractArchiveWithProgress(
+                            archivePath = archivePath,
+                            destination = destination,
+                            initialPolicy = initialPolicy,
+                            onProgress = { count, name ->
+                                indicator.fraction = if (totalEntries > 0) count.toDouble() / totalEntries else 1.0
+                                indicator.text = "Extracting $count / $totalEntries"
+                                indicator.text2 = name
+                            },
+                            onOverwriteConfirm = { path ->
+                                askOverwriteConfirm(path)
+                            },
+                            onError = { path, error ->
+                                fileErrorNotification("Failed to extract ${path.fileName}: ${fileErrorMessage(error)}", error)
+                            },
+                            isCancelled = { indicator.isCanceled },
+                            openProgress = openProgress,
+                            onTotal = { total ->
+                                totalEntries = total
+                                indicator.isIndeterminate = false
+                            },
+                        )
                     }
-                    if (destinationArchive != null) {
-                        withContext(Dispatchers.IO) { saveArchiveStackLocked(destinationArchive) }
-                    }
+                } finally {
+                    withContext(Dispatchers.IO) { releaseArchives(held) }
                 }
-                destinationArchive?.let { SharedVfsRegistry.notifyMutated(it.first().vfs) }
+                if (destinationArchive != null) {
+                    withContext(Dispatchers.IO) { saveArchiveStackLocked(destinationArchive) }
+                }
+            }
+            destinationArchive?.let { SharedVfsRegistry.notifyMutated(it.first().vfs) }
 
-                fileOps.invalidateListingCache(destination)
-                refreshAfterVfsChange()
-                withContext(Dispatchers.EDT) {
-                    onRefreshOtherPanel()
-                }
+            fileOps.invalidateListingCache(destination)
+            refreshAfterVfsChange()
+            withContext(Dispatchers.EDT) {
+                onRefreshOtherPanel()
             }
         }
     }
@@ -1052,9 +1037,7 @@ internal fun openDirectoryInSystemExplorer(path: Path) {
 
 internal fun FileTab.openFile(entry: FileEntry) {
     if (entry.isNamedPipe) {
-        NotificationGroupManager.getInstance()
-            .getNotificationGroup("Turtle Commander")
-            .createNotification("${entry.name} is a named pipe (FIFO) and cannot be opened", NotificationType.WARNING)
+        turtleNotification("${entry.name} is a named pipe (FIFO) and cannot be opened", NotificationType.WARNING)
             .notify(project)
         return
     }
@@ -1461,9 +1444,7 @@ internal fun FileTab.runMultiRename(pairs: List<Pair<FileEntry, String>>) {
                 }.orEmpty()
                 val hint = if (!insideArchive && shortcut.isNotEmpty()) " Press $shortcut to undo." else ""
                 val content = "Renamed ${completed.size} file(s).$hint"
-                val notification = NotificationGroupManager.getInstance()
-                    .getNotificationGroup("Turtle Commander")
-                    .createNotification(content, NotificationType.INFORMATION)
+                val notification = turtleNotification(content, NotificationType.INFORMATION)
                 if (!insideArchive) {
                     notification.addAction(createSimpleExpiring("Undo") {
                         tab.performMultiRenameUndo()

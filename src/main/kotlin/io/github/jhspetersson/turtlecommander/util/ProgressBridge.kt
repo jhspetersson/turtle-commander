@@ -6,6 +6,7 @@ import com.intellij.openapi.progress.runBlockingCancellable
 import com.intellij.openapi.project.Project
 import com.intellij.platform.ide.progress.withBackgroundProgress
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -40,4 +41,12 @@ internal suspend fun <T> withIndicatorProgress(
             }
         }
     }
+}
+
+internal suspend fun <T> withUninterruptedProgress(
+    project: Project,
+    title: String,
+    body: suspend (ProgressIndicator) -> T,
+): T = withIndicatorProgress(project, title) { indicator ->
+    withContext(NonCancellable) { body(indicator) }
 }

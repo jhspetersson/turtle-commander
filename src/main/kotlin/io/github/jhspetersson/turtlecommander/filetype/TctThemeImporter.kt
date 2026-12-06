@@ -1,6 +1,5 @@
 package io.github.jhspetersson.turtlecommander.filetype
 
-import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
@@ -8,6 +7,7 @@ import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import io.github.jhspetersson.turtlecommander.settings.ThemeManager
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
+import io.github.jhspetersson.turtlecommander.util.notifyTurtle
 
 object TctThemeImporter {
 
@@ -43,9 +43,6 @@ object TctThemeImporter {
             ThemeManager.ImportResult.Renamed -> "Theme imported as \"$effectiveName\" to avoid a name conflict."
             ThemeManager.ImportResult.Imported -> "Theme \"$effectiveName\" was imported."
         }
-        NotificationGroupManager.getInstance()
-            .getNotificationGroup("Turtle Commander")
-            .createNotification(message, NotificationType.INFORMATION)
-            .notify(project)
+        notifyTurtle(project, message, NotificationType.INFORMATION)
     }
 }
