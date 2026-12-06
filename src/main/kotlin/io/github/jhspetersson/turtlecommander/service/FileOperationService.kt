@@ -426,62 +426,6 @@ class FileOperationService(
         }
     }
 
-    /**
-     * What [resolveOverwriteAction] tells the caller to do for a single existing target.
-     * `CANCEL` aborts the whole loop, `SKIP` continues to the next source, `OVERWRITE`
-     * means "go ahead and replace it now."
-     */
-    internal enum class TargetAction { OVERWRITE, SKIP, CANCEL }
-
-    /** Mutable holder so a single policy var can be threaded through nested helpers. */
-    internal class PolicyHolder(var policy: OverwritePolicy)
-
-    /**
-     * Resolve what to do when [target] already exists, given the current [holder] policy.
-     * For [OverwritePolicy.ASK] we delegate to [onOverwriteConfirm] and translate the
-     * 7-button dialog response into a [TargetAction], possibly upgrading the policy so
-     * subsequent files in the run can answer without prompting.
-     */
-    internal suspend fun resolveOverwriteAction(
-        source: Path,
-        target: Path,
-        holder: PolicyHolder,
-        onOverwriteConfirm: suspend (Path) -> OverwriteResponse,
-    ): TargetAction = when (holder.policy) {
-        OverwritePolicy.OVERWRITE_ALL -> TargetAction.OVERWRITE
-        OverwritePolicy.SKIP_ALL -> TargetAction.SKIP
-        OverwritePolicy.IF_OLDER -> ifOlderAction(source, target)
-        OverwritePolicy.ASK -> when (onOverwriteConfirm(target)) {
-            OverwriteResponse.OVERWRITE -> TargetAction.OVERWRITE
-            OverwriteResponse.SKIP -> TargetAction.SKIP
-            OverwriteResponse.OVERWRITE_ALL -> {
-                holder.policy = OverwritePolicy.OVERWRITE_ALL
-                TargetAction.OVERWRITE
-            }
-            OverwriteResponse.SKIP_ALL -> {
-                holder.policy = OverwritePolicy.SKIP_ALL
-                TargetAction.SKIP
-            }
-            OverwriteResponse.OVERWRITE_IF_OLDER -> ifOlderAction(source, target)
-            OverwriteResponse.OVERWRITE_ALL_IF_OLDER -> {
-                holder.policy = OverwritePolicy.IF_OLDER
-                ifOlderAction(source, target)
-            }
-            OverwriteResponse.CANCEL -> TargetAction.CANCEL
-        }
-    }
-
-    private fun ifOlderAction(source: Path, target: Path): TargetAction {
-        val sourceNewer = try {
-            Files.getLastModifiedTime(source) > Files.getLastModifiedTime(target)
-        } catch (_: Exception) {
-            // mtime unreadable on either side — fall through to overwrite so the user's
-            // intent ("replace stale targets") wins over a transient stat failure.
-            true
-        }
-        return if (sourceNewer) TargetAction.OVERWRITE else TargetAction.SKIP
-    }
-
     suspend fun copyFilesWithProgress(
         sources: List<Path>,
         destination: Path,

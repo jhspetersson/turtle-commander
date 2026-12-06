@@ -352,7 +352,7 @@ class ArchiveService {
         onTotal: suspend (totalCount: Int) -> Unit = {},
     ): Unit = withContext(Dispatchers.IO) {
         var extractedCount = 0
-        var policy = initialPolicy
+        val policy = PolicyHolder(initialPolicy)
         var stopped = false
 
         try {
@@ -415,13 +415,11 @@ class ArchiveService {
                             OpenVfsRegistry.materializeIfNeeded(sourcePath)
                             createExtractionDirectories(destination, targetFile.parent ?: destination)
                             if (Files.exists(targetFile) || Files.isSymbolicLink(targetFile)) {
-                                val action = resolveExtractAction(
-                                    sourcePath, targetFile, policy, onOverwriteConfirm,
-                                ) { policy = it }
+                                val action = resolveOverwriteAction(sourcePath, targetFile, policy, onOverwriteConfirm)
                                 when (action) {
-                                    ExtractAction.OVERWRITE -> place(true)
-                                    ExtractAction.SKIP -> { /* nothing */ }
-                                    ExtractAction.CANCEL -> {
+                                    TargetAction.OVERWRITE -> place(true)
+                                    TargetAction.SKIP -> { /* nothing */ }
+                                    TargetAction.CANCEL -> {
                                         stopped = true
                                         break@loop
                                     }
@@ -443,12 +441,12 @@ class ArchiveService {
                         createExtractionDirectories(destination, targetLink.parent ?: destination)
                         val exists = Files.exists(targetLink, LinkOption.NOFOLLOW_LINKS)
                         val action = if (exists) {
-                            resolveExtractAction(null, targetLink, policy, onOverwriteConfirm) { policy = it }
+                            resolveOverwriteAction(null, targetLink, policy, onOverwriteConfirm)
                         } else {
-                            ExtractAction.OVERWRITE
+                            TargetAction.OVERWRITE
                         }
                         when (action) {
-                            ExtractAction.OVERWRITE -> {
+                            TargetAction.OVERWRITE -> {
                                 createExtractionDirectories(destination, targetLink.parent ?: destination)
                                 if (symlinkTargetEscapes(destination, targetLink, linkTarget)) {
                                     throw IOException("the symbolic link to \"$linkTarget\" escapes the extraction destination")
@@ -456,8 +454,8 @@ class ArchiveService {
                                 createExtractedLink(targetLink, linkTarget, replaceExisting = exists)
                                 targetLink.parent?.let { touchedFolders.add(it) }
                             }
-                            ExtractAction.SKIP -> { }
-                            ExtractAction.CANCEL -> break@links
+                            TargetAction.SKIP -> { }
+                            TargetAction.CANCEL -> break@links
                         }
                     } catch (e: Exception) {
                         onError(targetLink, e)
@@ -565,51 +563,6 @@ class ArchiveService {
             val reason = e.message ?: e.javaClass.simpleName
             throw IOException("the symbolic link to \"$linkTarget\" could not be created: $reason", e)
         }
-    }
-
-    private enum class ExtractAction { OVERWRITE, SKIP, CANCEL }
-
-    /**
-     * Mirror of FileOperationService.resolveOverwriteAction for the extract path. The
-     * service is in the same module but extract is the only consumer that can't sit
-     * on the FileOperationService instance directly (it works through a VFS), so the
-     * decision logic is duplicated rather than dragged through another dependency.
-     */
-    private suspend fun resolveExtractAction(
-        source: Path?,
-        target: Path,
-        policy: OverwritePolicy,
-        onOverwriteConfirm: suspend (Path) -> OverwriteResponse,
-        setPolicy: (OverwritePolicy) -> Unit,
-    ): ExtractAction = when (policy) {
-        OverwritePolicy.OVERWRITE_ALL -> ExtractAction.OVERWRITE
-        OverwritePolicy.SKIP_ALL -> ExtractAction.SKIP
-        OverwritePolicy.IF_OLDER -> ifOlder(source, target)
-        OverwritePolicy.ASK -> when (onOverwriteConfirm(target)) {
-            OverwriteResponse.OVERWRITE -> ExtractAction.OVERWRITE
-            OverwriteResponse.SKIP -> ExtractAction.SKIP
-            OverwriteResponse.OVERWRITE_ALL -> {
-                setPolicy(OverwritePolicy.OVERWRITE_ALL); ExtractAction.OVERWRITE
-            }
-            OverwriteResponse.SKIP_ALL -> {
-                setPolicy(OverwritePolicy.SKIP_ALL); ExtractAction.SKIP
-            }
-            OverwriteResponse.OVERWRITE_IF_OLDER -> ifOlder(source, target)
-            OverwriteResponse.OVERWRITE_ALL_IF_OLDER -> {
-                setPolicy(OverwritePolicy.IF_OLDER); ifOlder(source, target)
-            }
-            OverwriteResponse.CANCEL -> ExtractAction.CANCEL
-        }
-    }
-
-    private fun ifOlder(source: Path?, target: Path): ExtractAction {
-        if (source == null) return ExtractAction.SKIP
-        val sourceNewer = try {
-            Files.getLastModifiedTime(source) > Files.getLastModifiedTime(target)
-        } catch (_: Exception) {
-            true
-        }
-        return if (sourceNewer) ExtractAction.OVERWRITE else ExtractAction.SKIP
     }
 }
 
