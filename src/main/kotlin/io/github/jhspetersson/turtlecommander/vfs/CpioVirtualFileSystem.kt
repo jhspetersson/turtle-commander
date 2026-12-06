@@ -40,12 +40,9 @@ class CpioVirtualFileSystem(
         val deviceMinor: Long = 0,
     )
 
-    private val entryMetadata = mutableMapOf<String, CpioEntryMetadata>()
-    private val unresolvedSymlinks = linkedMapOf<String, String>()
+    private val recorded = RecordedEntries<CpioEntryMetadata>()
 
-    override val unresolvedLinks: Map<String, String> get() = unresolvedSymlinks.toMap()
-    private val recordedTimes = mutableMapOf<String, FileTime>()
-    private val hardLinkGroups = HardLinkGroups()
+    override val unresolvedLinks: Map<String, String> get() = recorded.unresolvedSymlinks.toMap()
 
     init {
         openTempDir()
@@ -54,13 +51,10 @@ class CpioVirtualFileSystem(
     override fun extract(into: Path) {
         val progress = takeOpenProgress()
         if (!sniffIsCpio()) throw SilentVfsOpenException()
-        entryMetadata.clear()
-        unresolvedSymlinks.clear()
-        recordedTimes.clear()
-        hardLinkGroups.clear()
+        recorded.clear()
         val pendingSymlinks = mutableListOf<PendingSymlink>()
         val hardLinks = CpioHardLinks { link, source ->
-            hardLinkGroups.record(normalizeRelativeName(into, link), normalizeRelativeName(into, source))
+            recorded.hardLinks.record(normalizeRelativeName(into, link), normalizeRelativeName(into, source))
         }
         Files.newInputStream(archivePath).buffered().use { raw ->
             CpioArchiveInputStream(raw, CPIO_NAME_ENCODING).use { cpio ->
@@ -79,7 +73,7 @@ class CpioVirtualFileSystem(
                         continue
                     }
                     val relativeName = normalizeRelativeName(into, entryPath)
-                    entryMetadata[relativeName] = CpioEntryMetadata(
+                    recorded.metadata[relativeName] = CpioEntryMetadata(
                         entry.mode,
                         entry.getUID(),
                         entry.getGID(),
@@ -88,7 +82,7 @@ class CpioVirtualFileSystem(
                     )
                     if (entry.isDirectory || entry.isSymbolicLink) {
                         entry.lastModifiedDate?.time?.takeIf { it > 0 }?.let {
-                            recordedTimes[relativeName] = FileTime.fromMillis(it)
+                            recorded.times[relativeName] = FileTime.fromMillis(it)
                         }
                     }
                     try {
@@ -123,9 +117,9 @@ class CpioVirtualFileSystem(
             pendingSymlinks,
             onEscaped = {
                 thisLogger().warn("Skipping cpio symlink escaping the archive root: ${normalizeRelativeName(into, it.linkPath)} -> ${it.target}")
-                unresolvedSymlinks[normalizeRelativeName(into, it.linkPath)] = it.target
+                recorded.unresolvedSymlinks[normalizeRelativeName(into, it.linkPath)] = it.target
             },
-            onFailed = { unresolvedSymlinks[normalizeRelativeName(into, it.linkPath)] = it.target },
+            onFailed = { recorded.unresolvedSymlinks[normalizeRelativeName(into, it.linkPath)] = it.target },
         )
     }
 
@@ -133,10 +127,10 @@ class CpioVirtualFileSystem(
     override fun onContentReplaced(path: Path) {
         if (!path.startsWith(tempDir)) return
         val name = normalizeRelativeName(tempDir, path)
-        for ((key, recorded) in entryMetadata.entries) {
-            if (recorded.mode.isSpecial() && (key == name || key.startsWith("$name/"))) {
-                val regular = (recorded.mode and TYPE_MASK.inv()) or CpioConstants.C_ISREG.toLong()
-                entryMetadata[key] = recorded.copy(mode = regular, deviceMajor = 0, deviceMinor = 0)
+        for ((key, entry) in recorded.metadata.entries) {
+            if (entry.mode.isSpecial() && (key == name || key.startsWith("$name/"))) {
+                val regular = (entry.mode and TYPE_MASK.inv()) or CpioConstants.C_ISREG.toLong()
+                recorded.metadata[key] = entry.copy(mode = regular, deviceMajor = 0, deviceMinor = 0)
             }
         }
     }
@@ -144,23 +138,20 @@ class CpioVirtualFileSystem(
     override fun onRenamed(source: Path, target: Path) {
         val oldName = normalizeRelativeName(tempDir, source)
         val newName = normalizeRelativeName(tempDir, target)
-        entryMetadata.renameEntryKeys(oldName, newName)
-        recordedTimes.renameEntryKeys(oldName, newName)
-        hardLinkGroups.rename(oldName, newName)
-        unresolvedSymlinks.renameEntryKeys(oldName, newName)
+        recorded.rename(oldName, newName)
     }
 
     override fun repack(from: Path) {
-        val linkSets = hardLinkGroups.linkSets(from)
+        val linkSets = recorded.hardLinks.linkSets(from)
         var lastInode = 0L
         repackAtomically(archivePath) { target ->
             Files.newOutputStream(target).buffered().use { raw ->
                 CpioArchiveOutputStream(raw, CPIO_NAME_ENCODING).use { cpio ->
                     forEachArchiveEntry(from) { path, relativeName ->
-                        val metadata = entryMetadata[relativeName]
+                        val metadata = recorded.metadata[relativeName]
                         if (Files.isSymbolicLink(path)) {
                             val linkTarget = Files.readSymbolicLink(path).toString().replace('\\', '/')
-                            val time = recordedTimes[relativeName]
+                            val time = recorded.times[relativeName]
                                 ?: Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS)
                             writeSymlinkEntry(cpio, relativeName, linkTarget, time, ++lastInode)
                         } else {
@@ -193,7 +184,7 @@ class CpioVirtualFileSystem(
                             }
                             entry.setUID(metadata?.uid ?: 0)
                             entry.setGID(metadata?.gid ?: 0)
-                            val time = recordedTimes[relativeName]?.takeIf { attrs.isDirectory }
+                            val time = recorded.times[relativeName]?.takeIf { attrs.isDirectory }
                                 ?: attrs.lastModifiedTime()
                             entry.time = time.toMillis() / 1000
                             cpio.putArchiveEntry(entry)
@@ -203,9 +194,9 @@ class CpioVirtualFileSystem(
                             cpio.closeArchiveEntry()
                         }
                     }
-                    for ((relativeName, linkTarget) in unresolvedSymlinks) {
+                    for ((relativeName, linkTarget) in recorded.unresolvedSymlinks) {
                         if (Files.exists(from.resolve(relativeName), LinkOption.NOFOLLOW_LINKS)) continue
-                        writeSymlinkEntry(cpio, relativeName, linkTarget, recordedTimes[relativeName], ++lastInode)
+                        writeSymlinkEntry(cpio, relativeName, linkTarget, recorded.times[relativeName], ++lastInode)
                     }
                 }
             }
@@ -221,11 +212,11 @@ class CpioVirtualFileSystem(
     ) {
         val body = linkTarget.toByteArray(Charsets.UTF_8)
         val entry = CpioArchiveEntry(relativeName)
-        entry.mode = entryMetadata[relativeName]?.mode?.takeIf { it.isType(CpioConstants.C_ISLNK) }
+        entry.mode = recorded.metadata[relativeName]?.mode?.takeIf { it.isType(CpioConstants.C_ISLNK) }
             ?: DEFAULT_SYMLINK_MODE
         entry.size = body.size.toLong()
-        entry.setUID(entryMetadata[relativeName]?.uid ?: 0)
-        entry.setGID(entryMetadata[relativeName]?.gid ?: 0)
+        entry.setUID(recorded.metadata[relativeName]?.uid ?: 0)
+        entry.setGID(recorded.metadata[relativeName]?.gid ?: 0)
         time?.let { entry.time = it.toMillis() / 1000 }
         entry.inode = inode
         cpio.putArchiveEntry(entry)
@@ -233,13 +224,12 @@ class CpioVirtualFileSystem(
         cpio.closeArchiveEntry()
     }
 
-    override fun recordedTime(path: Path): FileTime? = recordedTimes[normalizeRelativeName(tempDir, path)]
+    override fun recordedTime(path: Path): FileTime? = recorded.times[normalizeRelativeName(tempDir, path)]
 
-    override fun hardLinkSets(): Collection<Set<String>> =
-        hardLinkGroups.linkSets(tempDir).entries.groupBy({ it.value }, { it.key }).values.map { it.toSet() }
+    override fun hardLinkSets(): Collection<Set<String>> = recorded.hardLinkSets(tempDir)
 
     override fun entryMetadata(path: Path): ArchiveEntryMetadata? {
-        val metadata = entryMetadata[normalizeRelativeName(tempDir, path)] ?: return null
+        val metadata = recorded.metadata[normalizeRelativeName(tempDir, path)] ?: return null
         return ArchiveEntryMetadata(
             owner = metadata.uid.toString(),
             group = metadata.gid.toString(),

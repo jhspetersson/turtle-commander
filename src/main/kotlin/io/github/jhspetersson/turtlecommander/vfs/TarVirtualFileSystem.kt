@@ -66,9 +66,9 @@ class TarVirtualFileSystem(
      * so repack can re-emit them even though the extracted temp dir has nothing to walk.
      * Value is the stored linkName.
      */
-    private val unresolvedSymlinks = linkedMapOf<String, String>()
+    private val recorded = RecordedEntries<TarEntryMetadata>()
 
-    override val unresolvedLinks: Map<String, String> get() = unresolvedSymlinks.toMap()
+    override val unresolvedLinks: Map<String, String> get() = recorded.unresolvedSymlinks.toMap()
 
     /**
      * A still-unmaterialised stub: the ordinal of its entry in the archive stream plus the
@@ -101,23 +101,14 @@ class TarVirtualFileSystem(
      * the extracted temp-dir copy itself only has the host umask, and re-applied by [repack]
      * so editing one file never strips the mode bits or ownership of every other entry.
      */
-    private val entryMetadataByName = mutableMapOf<String, TarEntryMetadata>()
-
-    private val recordedTimes = mutableMapOf<String, FileTime>()
-
-    private val hardLinks = HardLinkGroups()
-
     init {
         openTempDir()
     }
 
     override fun extract(into: Path) {
         val progress = takeOpenProgress()
-        unresolvedSymlinks.clear()
+        recorded.clear()
         pendingEntries.clear()
-        entryMetadataByName.clear()
-        recordedTimes.clear()
-        hardLinks.clear()
         val pendingSymlinks = mutableListOf<PendingSymlink>()
         val pendingHardLinks = mutableListOf<PendingHardLink>()
         inputStreamFactory(archivePath).use { raw ->
@@ -133,7 +124,7 @@ class TarVirtualFileSystem(
                         entry = tar.nextEntry
                         continue
                     }
-                    entryMetadataByName[normalizeRelativeName(into, entryPath)] = TarEntryMetadata(
+                    recorded.metadata[normalizeRelativeName(into, entryPath)] = TarEntryMetadata(
                         mode = entry.mode,
                         userName = entry.userName.orEmpty(),
                         groupName = entry.groupName.orEmpty(),
@@ -145,7 +136,7 @@ class TarVirtualFileSystem(
                     )
                     if (entry.isSymbolicLink || entry.isDirectory) {
                         entry.lastModifiedDate?.let {
-                            recordedTimes[normalizeRelativeName(into, entryPath)] = FileTime.fromMillis(it.time)
+                            recorded.times[normalizeRelativeName(into, entryPath)] = FileTime.fromMillis(it.time)
                         }
                     }
                     try {
@@ -193,9 +184,9 @@ class TarVirtualFileSystem(
             pendingSymlinks,
             onEscaped = {
                 thisLogger().warn("Skipping tar symlink escaping the archive root: ${normalizeRelativeName(into, it.linkPath)} -> ${it.target}")
-                unresolvedSymlinks[normalizeRelativeName(into, it.linkPath)] = it.target
+                recorded.unresolvedSymlinks[normalizeRelativeName(into, it.linkPath)] = it.target
             },
-            onFailed = { unresolvedSymlinks[normalizeRelativeName(into, it.linkPath)] = it.target },
+            onFailed = { recorded.unresolvedSymlinks[normalizeRelativeName(into, it.linkPath)] = it.target },
         )
     }
 
@@ -217,7 +208,7 @@ class TarVirtualFileSystem(
                 link.linkPath.parent?.let { Files.createDirectories(it) }
                 try {
                     Files.createLink(link.linkPath, link.target)
-                    hardLinks.record(normalizeRelativeName(into, link.linkPath), normalizeRelativeName(into, link.target))
+                    recorded.hardLinks.record(normalizeRelativeName(into, link.linkPath), normalizeRelativeName(into, link.target))
                 } catch (_: Exception) {
                     if (Files.exists(link.target)) {
                         Files.copy(link.target, link.linkPath)
@@ -391,9 +382,9 @@ class TarVirtualFileSystem(
         pendingEntries.keys.removeIf { it.startsWith(path) }
         if (!path.startsWith(tempDir)) return
         val name = normalizeRelativeName(tempDir, path)
-        for ((key, recorded) in entryMetadataByName.entries) {
-            if (recorded.specialType != null && (key == name || key.startsWith("$name/"))) {
-                entryMetadataByName[key] = recorded.copy(specialType = null, deviceMajor = 0, deviceMinor = 0)
+        for ((key, entry) in recorded.metadata.entries) {
+            if (entry.specialType != null && (key == name || key.startsWith("$name/"))) {
+                recorded.metadata[key] = entry.copy(specialType = null, deviceMajor = 0, deviceMinor = 0)
             }
         }
     }
@@ -406,10 +397,7 @@ class TarVirtualFileSystem(
         // archive's recorded owner/group/permissions instead of reverting to blanks.
         val oldName = normalizeRelativeName(tempDir, source)
         val newName = normalizeRelativeName(tempDir, target)
-        entryMetadataByName.renameEntryKeys(oldName, newName)
-        recordedTimes.renameEntryKeys(oldName, newName)
-        hardLinks.rename(oldName, newName)
-        unresolvedSymlinks.renameEntryKeys(oldName, newName)
+        recorded.rename(oldName, newName)
     }
 
     /**
@@ -448,7 +436,7 @@ class TarVirtualFileSystem(
     override fun repack(from: Path) {
         materializeAllForRepack()
         val outFactory = outputStreamFactory ?: { path -> Files.newOutputStream(path) }
-        val linkSets = hardLinks.linkSets(from)
+        val linkSets = recorded.hardLinks.linkSets(from)
         repackAtomically(archivePath) { tmpArchive ->
             CompressedStreams.bufferedOutput(outFactory(tmpArchive)).use { raw ->
                 TarArchiveOutputStream(raw).use { tar ->
@@ -460,7 +448,7 @@ class TarVirtualFileSystem(
                             val entry = TarArchiveEntry(relativeName, TarArchiveEntry.LF_SYMLINK)
                             entry.linkName = target.toString().replace('\\', '/')
                             entry.setModTime(
-                                recordedTimes[relativeName] ?: Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS)
+                                recorded.times[relativeName] ?: Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS)
                             )
                             applyRecordedMetadata(entry, relativeName)
                             tar.putArchiveEntry(entry)
@@ -475,7 +463,7 @@ class TarVirtualFileSystem(
                         } else {
                             linkSets[relativeName]?.firstName = relativeName
                             val attrs = Files.readAttributes(path, BasicFileAttributes::class.java)
-                            val special = entryMetadataByName[relativeName]
+                            val special = recorded.metadata[relativeName]
                                 ?.takeIf { it.specialType != null && attrs.isRegularFile && attrs.size() == 0L }
                             val entry = if (special?.specialType != null) {
                                 TarArchiveEntry(relativeName, special.specialType).also {
@@ -487,7 +475,7 @@ class TarVirtualFileSystem(
                             }
                             entry.size = if (attrs.isDirectory) 0 else attrs.size()
                             entry.setModTime(
-                                recordedTimes[relativeName]?.takeIf { attrs.isDirectory } ?: attrs.lastModifiedTime()
+                                recorded.times[relativeName]?.takeIf { attrs.isDirectory } ?: attrs.lastModifiedTime()
                             )
                             applyRecordedMetadata(entry, relativeName)
                             tar.putArchiveEntry(entry)
@@ -499,11 +487,11 @@ class TarVirtualFileSystem(
                     }
                     // Re-emit symlink entries that we could not materialize locally. Without this,
                     // editing any file inside a tar on Windows silently strips every symlink.
-                    for ((relativeName, linkTarget) in unresolvedSymlinks) {
+                    for ((relativeName, linkTarget) in recorded.unresolvedSymlinks) {
                         if (Files.exists(from.resolve(relativeName), LinkOption.NOFOLLOW_LINKS)) continue
                         val entry = TarArchiveEntry(relativeName, TarArchiveEntry.LF_SYMLINK)
                         entry.linkName = linkTarget
-                        recordedTimes[relativeName]?.let { entry.setModTime(it) }
+                        recorded.times[relativeName]?.let { entry.setModTime(it) }
                         applyRecordedMetadata(entry, relativeName)
                         tar.putArchiveEntry(entry)
                         tar.closeArchiveEntry()
@@ -514,21 +502,20 @@ class TarVirtualFileSystem(
     }
 
     private fun applyRecordedMetadata(entry: TarArchiveEntry, relativeName: String) {
-        val recorded = entryMetadataByName[relativeName] ?: return
-        entry.mode = recorded.mode
-        entry.userName = recorded.userName
-        entry.groupName = recorded.groupName
-        entry.setUserId(recorded.userId)
-        entry.setGroupId(recorded.groupId)
+        val stored = recorded.metadata[relativeName] ?: return
+        entry.mode = stored.mode
+        entry.userName = stored.userName
+        entry.groupName = stored.groupName
+        entry.setUserId(stored.userId)
+        entry.setGroupId(stored.groupId)
     }
 
-    override fun recordedTime(path: Path): FileTime? = recordedTimes[normalizeRelativeName(tempDir, path)]
+    override fun recordedTime(path: Path): FileTime? = recorded.times[normalizeRelativeName(tempDir, path)]
 
-    override fun hardLinkSets(): Collection<Set<String>> =
-        hardLinks.linkSets(tempDir).entries.groupBy({ it.value }, { it.key }).values.map { it.toSet() }
+    override fun hardLinkSets(): Collection<Set<String>> = recorded.hardLinkSets(tempDir)
 
     override fun entryMetadata(path: Path): ArchiveEntryMetadata? =
-        entryMetadataByName[normalizeRelativeName(tempDir, path)]?.let {
+        recorded.metadata[normalizeRelativeName(tempDir, path)]?.let {
             ArchiveEntryMetadata(owner = it.userName, group = it.groupName, permissions = formatPosixMode(it.mode))
         }
 
@@ -537,7 +524,7 @@ class TarVirtualFileSystem(
 
     /** Test-only: records a synthetic unresolved symlink so repack emits it. */
     internal fun markUnresolvedSymlinkForTest(relativeName: String, linkTarget: String) {
-        unresolvedSymlinks[relativeName] = linkTarget
+        recorded.unresolvedSymlinks[relativeName] = linkTarget
     }
 }
 
