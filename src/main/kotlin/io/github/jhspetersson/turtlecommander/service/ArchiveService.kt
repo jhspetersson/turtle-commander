@@ -15,6 +15,7 @@ import io.github.jhspetersson.turtlecommander.vfs.VfsOpenCancelledException
 import io.github.jhspetersson.turtlecommander.vfs.VfsOpenProgress
 import io.github.jhspetersson.turtlecommander.vfs.VirtualFileSystemRegistry
 import io.github.jhspetersson.turtlecommander.vfs.replaceAtomically
+import io.github.jhspetersson.turtlecommander.vfs.symlinkTargetEscapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
@@ -384,7 +385,7 @@ class ArchiveService {
                     if (isDirectory) {
                         val targetDir = destination.resolve(relativePath)
                         try {
-                            Files.createDirectories(targetDir)
+                            createExtractionDirectories(destination, targetDir)
                             extractedFolders.add(sourcePath to targetDir)
                         } catch (e: Exception) {
                             onError(targetDir, e)
@@ -393,9 +394,10 @@ class ArchiveService {
                         val targetFile = destination.resolve(relativePath)
                         val linkSet = linkSetByName[root.relativize(sourcePath).joinToString("/")]
                         val place = { replaceExisting: Boolean ->
+                            createExtractionDirectories(destination, targetFile.parent ?: destination)
                             val member = linkSet?.let { extractedMember[it] }
                             if (member == null || !linkExtracted(member, targetFile, replaceExisting)) {
-                                copyExtracted(sourcePath, targetFile, replaceExisting)
+                                copyExtracted(destination, sourcePath, targetFile, replaceExisting)
                                 if (linkSet != null) extractedMember.putIfAbsent(linkSet, targetFile)
                             }
                         }
@@ -404,7 +406,7 @@ class ArchiveService {
                             // stubs; without this the copies below would write zero-filled
                             // files of the right size.
                             OpenVfsRegistry.materializeIfNeeded(sourcePath)
-                            Files.createDirectories(targetFile.parent)
+                            createExtractionDirectories(destination, targetFile.parent ?: destination)
                             if (Files.exists(targetFile) || Files.isSymbolicLink(targetFile)) {
                                 val action = resolveExtractAction(
                                     sourcePath, targetFile, policy, onOverwriteConfirm,
@@ -431,7 +433,7 @@ class ArchiveService {
                     if (stopped || isCancelled()) break
                     val targetLink = destination.resolve(relativePath)
                     try {
-                        targetLink.parent?.let { Files.createDirectories(it) }
+                        createExtractionDirectories(destination, targetLink.parent ?: destination)
                         val exists = Files.exists(targetLink, LinkOption.NOFOLLOW_LINKS)
                         val action = if (exists) {
                             resolveExtractAction(null, targetLink, policy, onOverwriteConfirm) { policy = it }
@@ -439,7 +441,13 @@ class ArchiveService {
                             ExtractAction.OVERWRITE
                         }
                         when (action) {
-                            ExtractAction.OVERWRITE -> createExtractedLink(targetLink, linkTarget, replaceExisting = exists)
+                            ExtractAction.OVERWRITE -> {
+                                createExtractionDirectories(destination, targetLink.parent ?: destination)
+                                if (symlinkTargetEscapes(destination, targetLink, linkTarget)) {
+                                    throw IOException("the symbolic link to \"$linkTarget\" escapes the extraction destination")
+                                }
+                                createExtractedLink(targetLink, linkTarget, replaceExisting = exists)
+                            }
                             ExtractAction.SKIP -> { }
                             ExtractAction.CANCEL -> break@links
                         }
@@ -474,14 +482,54 @@ class ArchiveService {
         false
     }
 
-    private fun copyExtracted(source: Path, target: Path, replaceExisting: Boolean) {
+    private fun copyExtracted(destination: Path, source: Path, target: Path, replaceExisting: Boolean) {
         if (!Files.isSymbolicLink(source) || source.fileSystem.provider() != target.fileSystem.provider()) {
             copyPreservingAttributes(source, target, replaceExisting)
             return
         }
         val linkTarget = Files.readSymbolicLink(source)
+        if (symlinkTargetEscapes(destination, target, linkTarget.toString())) {
+            throw IOException("the symbolic link to \"$linkTarget\" escapes the extraction destination")
+        }
         if (replaceExisting) deleteIfExistsClearingReadOnly(target)
         createSymbolicLinkOfKind(target, linkTarget, isDirectoryLink(source))
+    }
+
+    /**
+     * Creates an extraction directory one component at a time and refuses existing link-like
+     * ancestors. A later archive must not be able to route a pathname write through a link left
+     * by an earlier archive (or through an untrusted link already present in the destination).
+     */
+    private fun createExtractionDirectories(destination: Path, directory: Path) {
+        val root = destination.toAbsolutePath().normalize()
+        val target = directory.toAbsolutePath().normalize()
+        if (!target.startsWith(root)) {
+            throw IOException("the extraction path \"$directory\" escapes the destination")
+        }
+
+        Files.createDirectories(root)
+        var current = root
+        for (component in root.relativize(target)) {
+            current = current.resolve(component)
+            if (!Files.exists(current, LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    Files.createDirectory(current)
+                } catch (_: FileAlreadyExistsException) {
+                    // Validate the entry below. It may have appeared between the check and create.
+                }
+            }
+            val attributes = Files.readAttributes(
+                current,
+                BasicFileAttributes::class.java,
+                LinkOption.NOFOLLOW_LINKS,
+            )
+            if (attributes.isSymbolicLink || attributes.isOther) {
+                throw IOException("refusing to extract through symbolic link or reparse point \"$current\"")
+            }
+            if (!attributes.isDirectory) {
+                throw FileAlreadyExistsException(current.toString(), null, "not a directory")
+            }
+        }
     }
 
     private fun createExtractedLink(link: Path, linkTarget: String, replaceExisting: Boolean) {

@@ -9,7 +9,9 @@ import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.archivers.tar.TarConstants
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import java.nio.file.Files
@@ -72,6 +74,19 @@ class ArchiveServiceExtractUnresolvedLinkTest {
         return archive
     }
 
+    private fun payloadTar(name: String = "payload.tar", entryName: String = "etc/up/payload.txt"): Path {
+        val archive = dir.resolve(name)
+        TarArchiveOutputStream(Files.newOutputStream(archive)).use { out ->
+            val body = "payload".toByteArray()
+            val file = TarArchiveEntry(entryName)
+            file.size = body.size.toLong()
+            out.putArchiveEntry(file)
+            out.write(body)
+            out.closeArchiveEntry()
+        }
+        return archive
+    }
+
     private fun extract(archive: Path) = runBlocking {
         ArchiveService().extractArchiveWithProgress(
             archivePath = archive,
@@ -85,33 +100,51 @@ class ArchiveServiceExtractUnresolvedLinkTest {
         )
     }
 
-    private fun assertLinkExtractedOrReported() {
+    private fun assertEscapingLinkRefused() {
         val link = destination.resolve("etc").resolve("up")
         assertEquals("real", Files.readString(destination.resolve("etc").resolve("real.txt")))
-        if (Files.isSymbolicLink(link)) {
-            assertEquals("../../outside", Files.readSymbolicLink(link).toString().replace('\\', '/'))
-            assertEquals(emptyList<Pair<Path, Exception>>(), errors)
-        } else {
-            assertTrue(!Files.exists(link, LinkOption.NOFOLLOW_LINKS))
-            assertEquals(listOf(link), errors.map { it.first })
-            assertTrue(errors.single().second.message, errors.single().second.message!!.contains("../../outside"))
-        }
+        assertFalse(Files.exists(link, LinkOption.NOFOLLOW_LINKS))
+        assertEquals(listOf(link), errors.map { it.first })
+        assertTrue(errors.single().second.message, errors.single().second.message!!.contains("escapes the extraction destination"))
         assertTrue(progress.toString(), "etc/up" in progress)
         assertEquals(progress.size, total)
     }
 
     @Test
-    fun `a tar link the archive view could not create is extracted or reported`() {
+    fun `a tar link escaping the destination is refused`() {
         extract(tar())
 
-        assertLinkExtractedOrReported()
+        assertEscapingLinkRefused()
     }
 
     @Test
-    fun `a cpio link the archive view could not create is extracted or reported`() {
+    fun `a cpio link escaping the destination is refused`() {
         extract(cpio())
 
-        assertLinkExtractedOrReported()
+        assertEscapingLinkRefused()
+    }
+
+    @Test
+    fun `a later archive cannot write through an escaping link`() {
+        extract(tar())
+        extract(payloadTar())
+
+        assertFalse(Files.exists(dir.resolve("outside").resolve("payload.txt")))
+        assertEquals("payload", Files.readString(destination.resolve("etc/up/payload.txt")))
+    }
+
+    @Test
+    fun `a pre-existing symlink ancestor is refused`() {
+        val outside = Files.createDirectories(dir.resolve("outside"))
+        val link = destination.resolve("pivot")
+        val created = runCatching { Files.createSymbolicLink(link, outside) }
+        assumeTrue("symlinks not creatable here: ${created.exceptionOrNull()?.message}", created.isSuccess)
+
+        extract(payloadTar(entryName = "pivot/payload.txt"))
+
+        assertFalse(Files.exists(outside.resolve("payload.txt")))
+        assertTrue(Files.isSymbolicLink(link))
+        assertEquals(listOf(link, link.resolve("payload.txt")), errors.map { it.first })
     }
 
     @Test
