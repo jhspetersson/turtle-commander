@@ -26,7 +26,6 @@ import io.github.jhspetersson.turtlecommander.dialog.FileSearchCriteria
 import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
 
-import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
 import java.nio.charset.Charset
@@ -285,12 +284,18 @@ open class FileSearchService(
         }
     }
 
-    private fun anyLineContains(reader: BufferedReader, pattern: String, caseSensitive: Boolean, isCancelled: () -> Boolean): Boolean {
-        var index = 0
+    private fun anyLineContains(reader: java.io.Reader, pattern: String, caseSensitive: Boolean, isCancelled: () -> Boolean): Boolean {
+        val buffer = CharArray(SCAN_CHARS)
+        val carried = (pattern.length - 1).coerceAtLeast(0)
+        val window = StringBuilder()
         while (true) {
-            val line = reader.readLine() ?: return false
-            if (index++ % CANCEL_CHECK_LINES == 0 && isCancelled()) return false
-            if (line.contains(pattern, ignoreCase = !caseSensitive)) return true
+            if (isCancelled()) return false
+            waitWhilePaused(isCancelled)
+            val read = reader.read(buffer)
+            if (read < 0) return false
+            window.append(buffer, 0, read)
+            if (window.contains(pattern, ignoreCase = !caseSensitive)) return true
+            if (window.length > carried) window.delete(0, window.length - carried)
         }
     }
 
@@ -322,7 +327,7 @@ open class FileSearchService(
     }
 
     private companion object {
-        const val CANCEL_CHECK_LINES = 256
+        const val SCAN_CHARS = 64 * 1024
         const val SNIFF_BYTES = 8192
 
         val fallbackCharset: Charset = runCatching { Charset.forName(System.getProperty("native.encoding")) }

@@ -921,4 +921,47 @@ class FileSearchFilterTest {
         assertEquals(listOf("file-link"), files.map { it.name })
         assertTrue(!files.single().isDirectory)
     }
+
+    private fun contentCriteria(dir: Path, needle: String, caseSensitive: Boolean = true) = FileSearchCriteria(
+        rootPath = dir,
+        namePattern = null,
+        namePatternMode = NamePatternMode.GLOB,
+        contentPattern = needle,
+        contentCaseSensitive = caseSensitive,
+        sizeFilter = null,
+        creationDateFilter = null,
+        modificationDateFilter = null,
+    )
+
+    @Test
+    fun `content search checks for cancel many times inside one very long line`() {
+        val dir = createTempDir()
+        Files.writeString(dir.resolve("long.txt"), "x".repeat(4 * 1024 * 1024) + "needle")
+        val polls = java.util.concurrent.atomic.AtomicInteger()
+        val results = mutableListOf<FileEntry>()
+
+        FileSearchService(contentCriteria(dir, "needle")).search(
+            onResult = { results.add(it) },
+            isCancelled = { polls.incrementAndGet(); false },
+            onProgress = { _, _ -> },
+        )
+
+        assertEquals(listOf("long.txt"), results.map { it.name })
+        assertTrue("polled ${polls.get()} times", polls.get() > 20)
+    }
+
+    @Test
+    fun `content search finds text that lies across its reading steps`() {
+        val dir = createTempDir()
+        for (shift in 0..6) {
+            Files.writeString(dir.resolve("at$shift.txt"), "x".repeat(65536 - shift) + "NeEdLe" + "y".repeat(100))
+        }
+        Files.writeString(dir.resolve("none.txt"), "x".repeat(65536) + "needl" + "\n" + "e")
+
+        val exact = search(contentCriteria(dir, "NeEdLe"))
+        val anyCase = search(contentCriteria(dir, "needle", caseSensitive = false))
+
+        assertEquals((0..6).map { "at$it.txt" }.toSet(), exact.map { it.name }.toSet())
+        assertEquals((0..6).map { "at$it.txt" }.toSet(), anyCase.map { it.name }.toSet())
+    }
 }
