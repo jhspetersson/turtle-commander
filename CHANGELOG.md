@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.7.134] - 2026-12-07
+
 ### Fixed
 
 - Cut, paste and nested-archive changes work after a zip was saved
