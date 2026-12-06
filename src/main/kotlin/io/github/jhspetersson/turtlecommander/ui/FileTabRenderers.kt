@@ -48,6 +48,24 @@ private val struckFonts = ConcurrentHashMap<Font, Font>()
 internal fun strikeFont(base: Font, strikethrough: Boolean): Font =
     if (strikethrough) struckFonts.computeIfAbsent(base) { it.deriveFont(STRIKE_FONT_ATTRS) } else base
 
+internal class RowColors(val background: Color?, val foreground: Color?)
+
+internal fun rowColors(
+    isMarked: Boolean,
+    isCursor: Boolean,
+    selected: Boolean,
+    resolved: ResolvedStyle,
+    cursorBackground: Color?,
+    cursorForeground: Color?,
+    markedForeground: Color?,
+): RowColors = when {
+    isMarked && isCursor -> RowColors(MARK_CURSOR_BACKGROUND, markedForeground)
+    isMarked -> RowColors(MARK_BACKGROUND, markedForeground)
+    isCursor -> RowColors(cursorBackground, cursorForeground)
+    selected -> RowColors(null, null)
+    else -> RowColors(resolved.backgroundJBColor(), resolved.fontJBColor())
+}
+
 private data class RuleFontKey(val base: Font, val style: Int?, val size: Int?)
 
 private val ruleFonts = ConcurrentHashMap<RuleFontKey, Font>()
@@ -226,26 +244,25 @@ internal class StyledFileNameCellRenderer(
             else -> null
         }
 
-        if (isMarked && isCursor) {
-            background = MARK_CURSOR_BACKGROUND
-        } else if (isMarked) {
-            background = MARK_BACKGROUND
-        } else if (isCursor) {
-            background = if (table.hasFocus()) table.selectionBackground else tab.inactiveSelectionBackground()
-        } else if (selected && !table.hasFocus()) {
+        val focused = table.hasFocus()
+        val colors = rowColors(
+            isMarked, isCursor, selected, resolved,
+            if (focused) table.selectionBackground else tab.inactiveSelectionBackground(),
+            if (focused) table.selectionForeground else tab.inactiveSelectionForeground(),
+            table.foreground,
+        )
+        if (colors.background != null) {
+            background = colors.background
+        } else if (selected && !focused) {
             background = tab.inactiveSelectionBackground()
         } else if (!selected) {
-            background = resolved.backgroundJBColor() ?: table.background
+            background = table.background
         }
 
-        val fg: Color? = when {
-            isMarked && isCursor -> table.foreground
-            isMarked -> table.foreground
-            isCursor && table.hasFocus() -> table.selectionForeground
-            isCursor -> tab.inactiveSelectionForeground()
-            selected && !table.hasFocus() -> tab.inactiveSelectionForeground()
-            selected -> null // default selection foreground from ColoredTableCellRenderer
-            else -> resolved.fontJBColor() ?: style?.parsedFontColor() ?: table.foreground
+        val fg: Color? = colors.foreground ?: when {
+            selected && !focused -> tab.inactiveSelectionForeground()
+            selected -> null
+            else -> style?.parsedFontColor() ?: table.foreground
         }
 
         val columnFont = style?.getFont(table.font) ?: table.font
@@ -353,23 +370,11 @@ internal class FileListCellRenderer(private val tab: FileTab) : ColoredListCellR
         val isCursor = index == list.selectionModel.leadSelectionIndex
         val resolved = resolvedStyleFor(entry, tab.enableFileNameHighlighting)
         icon = fileEntryIcon(entry, tab.enableFileNameHighlighting, resolved)
-        if (isMarked && isCursor) {
-            background = MARK_CURSOR_BACKGROUND
-        } else if (isMarked) {
-            background = MARK_BACKGROUND
-        } else if (isCursor) {
-            background = list.selectionBackground
-        } else if (!selected) {
-            resolved.backgroundJBColor()?.let { background = it }
-        }
-        val fg: Color? = when {
-            isMarked && isCursor -> list.foreground
-            isMarked -> list.foreground
-            isCursor -> list.selectionForeground
-            selected -> null
-            else -> resolved.fontJBColor()
-        }
-        val attrs = nameTextAttributes(resolved.fontStyle ?: SimpleTextAttributes.STYLE_PLAIN, fg, resolved.strikethrough)
+        val colors = rowColors(
+            isMarked, isCursor, selected, resolved, list.selectionBackground, list.selectionForeground, list.foreground,
+        )
+        colors.background?.let { background = it }
+        val attrs = nameTextAttributes(resolved.fontStyle ?: SimpleTextAttributes.STYLE_PLAIN, colors.foreground, resolved.strikethrough)
         append(entry.name, attrs)
         font = ruleFont(list.font, null, resolved.fontSize)
         SpeedSearchUtil.applySpeedSearchHighlighting(list, this, true, selected)
@@ -431,22 +436,11 @@ internal class FileThumbnailCellRenderer(private val tab: FileTab) : ListCellRen
         nameLabel.font = strikeFont(ruleFont(list.font, resolved.fontStyle, resolved.fontSize), resolved.strikethrough == true)
         val isMarked = entry.path in tab.markedPaths
         val isCursor = index == list.selectionModel.leadSelectionIndex
-        if (isMarked && isCursor) {
-            panel.background = MARK_CURSOR_BACKGROUND
-            nameLabel.foreground = list.foreground
-        } else if (isMarked) {
-            panel.background = MARK_BACKGROUND
-            nameLabel.foreground = list.foreground
-        } else if (isCursor) {
-            panel.background = list.selectionBackground
-            nameLabel.foreground = list.selectionForeground
-        } else if (isSelected) {
-            panel.background = list.selectionBackground
-            nameLabel.foreground = list.selectionForeground
-        } else {
-            panel.background = resolved.backgroundJBColor() ?: list.background
-            nameLabel.foreground = resolved.fontJBColor() ?: list.foreground
-        }
+        val colors = rowColors(
+            isMarked, isCursor, isSelected, resolved, list.selectionBackground, list.selectionForeground, list.foreground,
+        )
+        panel.background = colors.background ?: if (isSelected) list.selectionBackground else list.background
+        nameLabel.foreground = colors.foreground ?: if (isSelected) list.selectionForeground else list.foreground
         return panel
     }
 
@@ -479,23 +473,14 @@ internal class FileTreeCellRenderer(private val tab: FileTab) : ColoredTreeCellR
         val isCursor = row == tree.leadSelectionRow
         val resolved = resolvedStyleFor(entry, tab.enableFileNameHighlighting)
         icon = fileEntryIcon(entry, tab.enableFileNameHighlighting, resolved)
-        if (isMarked && isCursor) {
-            background = MARK_CURSOR_BACKGROUND
-        } else if (isMarked) {
-            background = MARK_BACKGROUND
-        } else if (isCursor) {
-            background = UIManager.getColor("Tree.selectionBackground") ?: tree.background
-        } else if (!selected) {
-            resolved.backgroundJBColor()?.let { background = it }
-        }
-        val fg: Color? = when {
-            isMarked && isCursor -> tree.foreground
-            isMarked -> tree.foreground
-            isCursor -> UIManager.getColor("Tree.selectionForeground") ?: tree.foreground
-            selected -> null
-            else -> resolved.fontJBColor()
-        }
-        val attrs = nameTextAttributes(resolved.fontStyle ?: SimpleTextAttributes.STYLE_PLAIN, fg, resolved.strikethrough)
+        val colors = rowColors(
+            isMarked, isCursor, selected, resolved,
+            UIManager.getColor("Tree.selectionBackground") ?: tree.background,
+            UIManager.getColor("Tree.selectionForeground") ?: tree.foreground,
+            tree.foreground,
+        )
+        colors.background?.let { background = it }
+        val attrs = nameTextAttributes(resolved.fontStyle ?: SimpleTextAttributes.STYLE_PLAIN, colors.foreground, resolved.strikethrough)
         append(entry.name, attrs)
         font = ruleFont(tree.font, null, resolved.fontSize)
         SpeedSearchUtil.applySpeedSearchHighlighting(tree, this, true, selected)
