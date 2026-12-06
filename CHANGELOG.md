@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Extracting a symbolic link to a folder into a zip archive is reported instead of leaving an empty folder
 - Extract keeps hard links in tar and cpio archives as one file, and gives folders the time recorded in the archive
 - Search treats a symbolic link to a folder as a folder, like the file panel
 - Combine refuses a set with a missing part instead of joining only the parts before the gap

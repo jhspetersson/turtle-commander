@@ -88,4 +88,20 @@ class ArchiveServiceExtractSymlinkTest {
 
         assertLinksExtracted()
     }
+
+    @Test
+    fun `a link to a folder extracted into a zip is reported and not stored as an empty folder`() {
+        val zip = dir.resolve("out.zip")
+        java.nio.file.FileSystems.newFileSystem(zip, mapOf("create" to "true")).use { zipFs ->
+            destination = zipFs.getPath("/")
+
+            extract()
+
+            assertEquals(listOf("/dir-link"), errors.map { it.first.toString() })
+            assertTrue(errors.single().second.message!!.contains("link"))
+            assertTrue(!Files.exists(zipFs.getPath("/dir-link")))
+            assertEquals("real", Files.readString(zipFs.getPath("/data/real.txt")))
+            assertEquals("real", Files.readString(zipFs.getPath("/file-link.txt")))
+        }
+    }
 }

@@ -373,18 +373,23 @@ class ArchiveService {
                 })
                 val unresolvedLinks = vfs.unresolvedLinks.filterKeys { !Files.exists(root.resolve(it), LinkOption.NOFOLLOW_LINKS) }
                 onTotal(entries.size + unresolvedLinks.size)
-                vfs.materializeAll(entries.filter { !it.isDirectory }.map { it.sourcePath })
+                vfs.materializeAllUnlessCancelled(entries.filter { !it.isDirectory }.map { it.sourcePath }, isCancelled)
                 val linksLast = entries.sortedBy { Files.isSymbolicLink(it.sourcePath) }
                 val linkSetByName = HashMap<String, Set<String>>()
                 for (set in vfs.hardLinkSets()) set.forEach { linkSetByName[it] = set }
                 val extractedMember = HashMap<Set<String>, Path>()
                 val extractedFolders = mutableListOf<Pair<Path, Path>>()
+                val touchedFolders = HashSet<Path>()
                 loop@ for ((sourcePath, relativePath, isDirectory) in linksLast) {
                     if (isCancelled()) break
                     if (isDirectory) {
                         val targetDir = destination.resolve(relativePath)
                         try {
-                            Files.createDirectories(targetDir)
+                            if (!Files.isDirectory(targetDir)) {
+                                Files.createDirectories(targetDir)
+                                touchedFolders.add(targetDir)
+                                targetDir.parent?.let { touchedFolders.add(it) }
+                            }
                             extractedFolders.add(sourcePath to targetDir)
                         } catch (e: Exception) {
                             onError(targetDir, e)
@@ -398,6 +403,7 @@ class ArchiveService {
                                 copyExtracted(sourcePath, targetFile, replaceExisting)
                                 if (linkSet != null) extractedMember.putIfAbsent(linkSet, targetFile)
                             }
+                            targetFile.parent?.let { touchedFolders.add(it) }
                         }
                         try {
                             // Lazy VFSs (currently .iso) populate the temp dir with sparse
@@ -439,7 +445,10 @@ class ArchiveService {
                             ExtractAction.OVERWRITE
                         }
                         when (action) {
-                            ExtractAction.OVERWRITE -> createExtractedLink(targetLink, linkTarget, replaceExisting = exists)
+                            ExtractAction.OVERWRITE -> {
+                                createExtractedLink(targetLink, linkTarget, replaceExisting = exists)
+                                targetLink.parent?.let { touchedFolders.add(it) }
+                            }
                             ExtractAction.SKIP -> { }
                             ExtractAction.CANCEL -> break@links
                         }
@@ -450,6 +459,7 @@ class ArchiveService {
                     onProgress(extractedCount, relativePath)
                 }
                 for ((source, target) in extractedFolders.sortedByDescending { it.second.nameCount }) {
+                    if (target !in touchedFolders) continue
                     runCatching {
                         Files.setLastModifiedTime(target, vfs.recordedTime(source) ?: Files.getLastModifiedTime(source))
                     }
@@ -475,7 +485,12 @@ class ArchiveService {
     }
 
     private fun copyExtracted(source: Path, target: Path, replaceExisting: Boolean) {
-        if (!Files.isSymbolicLink(source) || source.fileSystem.provider() != target.fileSystem.provider()) {
+        val isLink = Files.isSymbolicLink(source)
+        val linksFit = source.fileSystem.provider() == target.fileSystem.provider()
+        if (isLink && !linksFit && Files.isDirectory(source)) {
+            throw IOException("\"${source.fileName}\" is a symbolic link to a folder, and links cannot be stored there")
+        }
+        if (!isLink || !linksFit) {
             copyPreservingAttributes(source, target, replaceExisting)
             return
         }
