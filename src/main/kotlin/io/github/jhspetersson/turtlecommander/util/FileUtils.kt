@@ -454,8 +454,10 @@ private fun createLinkWithShell(link: Path, linkTarget: Path, directoryLink: Boo
     }
 }
 
-internal fun stagingSibling(target: Path, kind: String): Path =
-    target.resolveSibling("tc-$kind-${java.util.UUID.randomUUID().toString().take(8)}.tmp")
+internal fun stagingToken(): String = java.util.UUID.randomUUID().toString().take(8)
+
+internal fun stagingSibling(target: Path, kind: String, token: String = stagingToken(), tail: String = ".tmp"): Path =
+    target.resolveSibling("tc-$kind-$token$tail")
 
 internal fun deleteClearingReadOnly(path: Path) = withReadOnlyCleared(path) { Files.delete(path) }
 

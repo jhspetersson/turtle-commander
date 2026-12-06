@@ -1,6 +1,8 @@
 package io.github.jhspetersson.turtlecommander.operation
 
 import io.github.jhspetersson.turtlecommander.util.deleteIfExistsClearingReadOnly
+import io.github.jhspetersson.turtlecommander.util.stagingSibling
+import io.github.jhspetersson.turtlecommander.util.stagingToken
 import io.github.jhspetersson.turtlecommander.util.withReadOnlyCleared
 import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
 import java.io.BufferedInputStream
@@ -193,9 +195,7 @@ object SplitFileOperation {
     private fun tempPath(chunkPath: Path, token: String): Path = stagingPath(chunkPath, token, TEMP_SUFFIX)
 
     private fun stagingPath(path: Path, token: String, suffix: String): Path =
-        path.resolveSibling("tc-split-" + token + "." + path.fileName.toString().substringAfterLast('.') + suffix)
-
-    private fun stagingToken(): String = java.util.UUID.randomUUID().toString().take(8)
+        stagingSibling(path, "split", token, "." + path.fileName.toString().substringAfterLast('.') + suffix)
 
     private fun deleteTempFiles(pendingChunks: List<Pair<Path, Path>>) {
         for ((tempPath, _) in pendingChunks) {
