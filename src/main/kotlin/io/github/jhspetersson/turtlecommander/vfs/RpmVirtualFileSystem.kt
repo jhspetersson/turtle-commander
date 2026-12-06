@@ -50,6 +50,10 @@ class RpmVirtualFileSystem(
     openProgress: VfsOpenProgress? = null,
 ) : AbstractTempDirVirtualFileSystem("turtle-rpm-", openProgress) {
 
+    private val unresolvedSymlinks = linkedMapOf<String, String>()
+
+    override val unresolvedLinks: Map<String, String> get() = unresolvedSymlinks.toMap()
+
     override val isReadOnly: Boolean get() = true
 
     init {
@@ -58,6 +62,7 @@ class RpmVirtualFileSystem(
 
     override fun extract(into: Path) {
         val progress = takeOpenProgress()
+        unresolvedSymlinks.clear()
         val pendingSymlinks = mutableListOf<PendingSymlink>()
         val hardLinks = CpioHardLinks()
         BufferedInputStream(Files.newInputStream(archivePath)).use { raw ->
@@ -116,8 +121,9 @@ class RpmVirtualFileSystem(
             pendingSymlinks,
             onEscaped = {
                 thisLogger().warn("Skipping rpm symlink escaping the archive root: ${into.relativize(it.linkPath)} -> ${it.target}")
+                unresolvedSymlinks[into.relativize(it.linkPath).joinToString("/")] = it.target
             },
-            onFailed = { runCatching { Files.writeString(it.linkPath, it.target) } },
+            onFailed = { unresolvedSymlinks[into.relativize(it.linkPath).joinToString("/")] = it.target },
         )
     }
 

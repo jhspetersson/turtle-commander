@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Extract creates the symbolic links of an rpm package that point outside it or cannot be shown, instead of dropping them or writing a text file
 - Extracting a symbolic link to a folder into a zip archive is reported instead of leaving an empty folder
 - Extract keeps hard links in tar and cpio archives as one file, and gives folders the time recorded in the archive
 - Search treats a symbolic link to a folder as a folder, like the file panel

@@ -263,4 +263,19 @@ class RpmVirtualFileSystemTest {
         assertEquals("#!/bin/sh\necho tool\n", Files.readString(tool))
         assertTrue(Files.isSameFile(tool, alias))
     }
+
+    @Test
+    fun `an rpm link that points outside the package is kept for extraction instead of dropped`() = runBlocking {
+        val files = listOf(
+            CpioFile("usr/lib/real.txt", "real".toByteArray()),
+            CpioFile("usr/lib/up", "../../../outside".toByteArray(), mode = 0xA1FFL),
+        )
+        rpmPath = buildRpm(compressor = "gzip", files = files)
+        val rpmVfs = RpmVirtualFileSystem(rpmPath)
+        vfs = rpmVfs
+
+        assertEquals(mapOf("usr/lib/up" to "../../../outside"), rpmVfs.unresolvedLinks)
+        assertTrue(!Files.exists(rpmVfs.getPath("/usr/lib/up"), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assertEquals("real", Files.readString(rpmVfs.getPath("/usr/lib/real.txt")))
+    }
 }
