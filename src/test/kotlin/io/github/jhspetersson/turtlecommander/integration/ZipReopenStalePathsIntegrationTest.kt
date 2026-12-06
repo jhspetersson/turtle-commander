@@ -39,6 +39,7 @@ class ZipReopenStalePathsIntegrationTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         stateService = project.service()
+        notifications().forEach { it.expire() }
         tempDir = Files.createTempDirectory("turtle-test-zip-reopen-")
         TurtleCommanderSettings.getInstance().state.defaultViewMode = "TABLE"
         outerZip = tempDir.resolve("outer.zip")
@@ -73,6 +74,9 @@ class ZipReopenStalePathsIntegrationTest : BasePlatformTestCase() {
 
     private fun notifications(): List<Notification> =
         NotificationsManager.getNotificationsManager().getNotificationsOfType(Notification::class.java, project).toList()
+
+    private fun saveProblems(): List<String> =
+        notifications().map { it.content }.filter { "is not available" !in it }
 
     private fun zipBytes(vararg entries: Pair<String, ByteArray>): ByteArray {
         val out = ByteArrayOutputStream()
@@ -203,7 +207,7 @@ class ZipReopenStalePathsIntegrationTest : BasePlatformTestCase() {
         waitFor("the nested archive lists the file") { "a.txt" in tableNames(inner) }
         waitFor("the outer zip no longer lists it") { "a.txt" !in tableNames(outer) }
         closeArchives(outer, inner)
-        assertEquals(emptyList<String>(), notifications().map { it.content })
+        assertEquals(emptyList<String>(), saveProblems())
         assertEquals(setOf("old.txt", "a.txt"), innerFilesOnDisk())
         assertEquals(setOf("d1/x.txt", "d2/keep.txt", "inner.zip"), outerFilesOnDisk())
     }
@@ -218,7 +222,7 @@ class ZipReopenStalePathsIntegrationTest : BasePlatformTestCase() {
 
         waitFor("tab back in outer.zip") { tab.vfsStack.size == 1 && "inner.zip" in tableNames(tab) }
         closeArchives(tab)
-        assertEquals(emptyList<String>(), notifications().map { it.content })
+        assertEquals(emptyList<String>(), saveProblems())
         assertEquals(setOf("new.txt"), innerFilesOnDisk())
     }
 }

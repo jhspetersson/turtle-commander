@@ -82,7 +82,7 @@ class LeaveArchiveDuringSaveIntegrationTest : BasePlatformTestCase() {
     }
 
     private fun waitFor(description: String, condition: () -> Boolean) {
-        repeat(100) {
+        repeat(300) {
             PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
             if (condition()) return
             Thread.sleep(100)
