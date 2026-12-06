@@ -167,4 +167,13 @@ class RenameBatchTest {
 
         assertEquals(listOf("full"), Files.list(dir).use { stream -> stream.map { it.fileName.toString() }.toList() })
     }
+
+    @Test
+    fun `a file with a name close to the longest allowed is renamed`() {
+        val long = file("a".repeat(240))
+
+        renameBatch(listOf(long to "short.txt"))
+
+        assertEquals(setOf("short.txt"), contents().keys)
+    }
 }

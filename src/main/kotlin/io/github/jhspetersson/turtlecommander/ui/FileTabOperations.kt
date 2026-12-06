@@ -1508,7 +1508,7 @@ private fun moveBatch(
     try {
         for ((source, finalPath) in planned) {
             val parent = source.parent ?: continue
-            val temp = uniqueTemp(parent, source.fileName.toString())
+            val temp = uniqueTemp(parent)
             move(source, temp)
             parked.add(Triple(source, temp, finalPath))
         }
@@ -1581,12 +1581,10 @@ internal fun FileTab.performMultiRenameUndo() {
     }
 }
 
-private fun uniqueTemp(parent: Path, seed: String): Path {
-    var i = 0
+private fun uniqueTemp(parent: Path): Path {
     while (true) {
-        val candidate = parent.resolve(".tc-multirename-$seed.$i.tmp")
-        if (!Files.exists(candidate)) return candidate
-        i++
+        val candidate = parent.resolve(".tc-multirename-${java.util.UUID.randomUUID().toString().take(8)}.tmp")
+        if (!Files.exists(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return candidate
     }
 }
 

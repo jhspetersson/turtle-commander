@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Multi-rename handles very long file names
 - Split by number of parts writes exactly that many parts
 - Two tabs inside the same archive nested more than one level deep now pick up each other's saved changes
 - Refresh keeps the thumbnails of images that have not changed instead of rebuilding them for the whole folder tree
