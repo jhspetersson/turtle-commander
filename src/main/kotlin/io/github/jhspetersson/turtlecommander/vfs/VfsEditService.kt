@@ -24,9 +24,16 @@ import java.util.concurrent.ConcurrentHashMap
 
 class VfsStackEntry(
     val vfs: VirtualFileSystem,
-    var parentPath: Path,
+    parentPath: Path,
     val tempFile: File? = null,
 ) {
+    var parentPath: Path = parentPath
+        get() {
+            val live = OpenVfsRegistry.livePath(field)
+            field = live
+            return live
+        }
+
     var mutationListener: (() -> Unit)? = null
 
     private var writtenBackSignature: Pair<Long, FileTime>? = tempFile?.let { fileSignature(it.toPath()) }

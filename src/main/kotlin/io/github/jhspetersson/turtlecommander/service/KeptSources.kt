@@ -95,21 +95,23 @@ class KeptSources(private val archive: VirtualFileSystem, private val compareUpT
                 if (lastCopies[file.entry] !== file) {
                     throw IOException("another moved file took its name in the archive")
                 }
-                if (changedSinceCopied(file) || differsFromItsCopy(file)) {
+                val source = OpenVfsRegistry.livePath(file.source)
+                if (changedSinceCopied(file, source) || differsFromItsCopy(file, source)) {
                     throw IOException("it changed while the archive was being saved")
                 }
-                deleteIfExistsClearingReadOnly(file.source)
+                deleteIfExistsClearingReadOnly(source)
             } catch (e: Exception) {
                 left.add(file.source to e)
             }
         }
         for (directory in emptiedDirectories.sortedByDescending { it.source.nameCount }) {
             try {
-                if (!Files.isDirectory(directory.source, LinkOption.NOFOLLOW_LINKS)) continue
-                if (!archive.storesEmptyDirectories && holdsNoFile(inArchive(directory.target)) && isEmpty(directory.source)) {
+                val source = OpenVfsRegistry.livePath(directory.source)
+                if (!Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) continue
+                if (!archive.storesEmptyDirectories && holdsNoFile(inArchive(directory.target)) && isEmpty(source)) {
                     throw IOException("the archive cannot store an empty folder")
                 }
-                deleteIfExistsClearingReadOnly(directory.source)
+                deleteIfExistsClearingReadOnly(source)
             } catch (_: DirectoryNotEmptyException) {
             } catch (e: Exception) {
                 left.add(directory.source to e)
@@ -118,21 +120,21 @@ class KeptSources(private val archive: VirtualFileSystem, private val compareUpT
         return left
     }
 
-    private fun changedSinceCopied(file: Copied): Boolean {
+    private fun changedSinceCopied(file: Copied, source: Path): Boolean {
         val now = try {
-            Files.readAttributes(file.source, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            Files.readAttributes(source, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
         } catch (_: java.nio.file.NoSuchFileException) {
             return false
         }
         return now.size() != file.size || now.lastModifiedTime() != file.modified
     }
 
-    private fun differsFromItsCopy(file: Copied): Boolean {
+    private fun differsFromItsCopy(file: Copied, source: Path): Boolean {
         if (file.size > compareUpToBytes) return false
-        if (!Files.isRegularFile(file.source, LinkOption.NOFOLLOW_LINKS)) return false
+        if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) return false
         val copy = inArchive(file.target)
         if (!Files.isRegularFile(copy, LinkOption.NOFOLLOW_LINKS)) return true
-        return Files.mismatch(file.source, copy) != -1L
+        return Files.mismatch(source, copy) != -1L
     }
 
     private fun holdsNoFile(directory: Path): Boolean = runCatching {

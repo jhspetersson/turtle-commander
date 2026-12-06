@@ -118,6 +118,17 @@ object OpenVfsRegistry {
     fun register(vfs: VirtualFileSystem) { instances.add(vfs) }
     fun unregister(vfs: VirtualFileSystem) { instances.remove(vfs) }
 
+    private val reopening: MutableSet<VirtualFileSystem> = CopyOnWriteArraySet()
+
+    fun registerReopening(vfs: VirtualFileSystem) { reopening.add(vfs) }
+    fun unregisterReopening(vfs: VirtualFileSystem) { reopening.remove(vfs) }
+
+    fun livePath(path: Path): Path {
+        if (path.fileSystem.isOpen) return path
+        val owner = reopening.firstOrNull { runCatching { it.owns(path) }.getOrDefault(false) } ?: return path
+        return runCatching { owner.getPath(path.toString()) }.getOrDefault(path)
+    }
+
     /**
      * Forward [path] to whichever registered VFS claims it via [VirtualFileSystem.owns].
      * Safe to call with any path, including ones outside every VFS — the lookup returns

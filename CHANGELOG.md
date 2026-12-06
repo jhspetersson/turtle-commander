@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Cut, paste and nested-archive changes work after a zip was saved
 - Copying between two zip archives is no longer refused as "into itself"
 - Copy as CSV and JSON inside an archive export the shown path
 - Color rules apply their font style and size

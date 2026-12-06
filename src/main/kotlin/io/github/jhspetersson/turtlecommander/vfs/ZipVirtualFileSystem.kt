@@ -117,6 +117,10 @@ class ZipVirtualFileSystem(
      */
     private var metadataCache: Map<String, ArchiveEntryMetadata>? = initialMetadata
 
+    init {
+        OpenVfsRegistry.registerReopening(this)
+    }
+
     override val root: Path get() = fileSystem.getPath("/")
 
     override val isReadOnly: Boolean get() = fileSystem.isReadOnly
@@ -215,6 +219,7 @@ class ZipVirtualFileSystem(
 
     @Synchronized
     override fun close() {
+        OpenVfsRegistry.unregisterReopening(this)
         try {
             fileSystem.close()
         } catch (e: Exception) {

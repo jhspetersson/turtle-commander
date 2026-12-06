@@ -167,6 +167,8 @@ internal fun FileTab.runTransfer(
      */
     onTransferFinished: (suspend () -> Unit)? = null,
 ) {
+    val sources = sources.map { OpenVfsRegistry.livePath(it) }
+    val destination = OpenVfsRegistry.livePath(destination)
     val destinationArchive = archiveStackOwning(destination)
     val sourceArchive = if (changesSources) sources.firstOrNull()?.let { archiveStackOwning(it) } else null
     fileOps.launch {
@@ -230,7 +232,7 @@ internal fun FileTab.runTransfer(
                         if (keptSources != null && !keptSources.isEmpty) {
                             if (saved) {
                                 val failures = withContext(Dispatchers.IO) { keptSources.removeSources() }
-                                movable.forEach { source ->
+                                movable.map { OpenVfsRegistry.livePath(it) }.forEach { source ->
                                     fileOps.invalidateListingCacheUnder(source)
                                     source.parent?.let { fileOps.invalidateListingCache(it) }
                                 }

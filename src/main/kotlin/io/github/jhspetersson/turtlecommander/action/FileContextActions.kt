@@ -235,7 +235,9 @@ class ContextPasteAction : EdtAction() {
  */
 internal suspend fun pruneMovedEntriesFromCutBuffer(consumed: List<FileEntry>) {
     val remaining = withContext(Dispatchers.IO) {
-        consumed.filter { Files.exists(it.path, LinkOption.NOFOLLOW_LINKS) }
+        consumed.filter { entry ->
+            runCatching { Files.exists(OpenVfsRegistry.livePath(entry.path), LinkOption.NOFOLLOW_LINKS) }.getOrDefault(false)
+        }
     }
     withContext(Dispatchers.EDT) {
         if (FileCopyBuffer.isCut && FileCopyBuffer.entries === consumed) {
