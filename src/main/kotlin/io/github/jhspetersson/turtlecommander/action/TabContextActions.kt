@@ -7,7 +7,8 @@ import com.intellij.openapi.components.service
 import io.github.jhspetersson.turtlecommander.dialog.FileSearchDialog
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.ui.FileManagerPanel
-import io.github.jhspetersson.turtlecommander.ui.openDirectoryInSystemExplorer
+import io.github.jhspetersson.turtlecommander.ui.openDirectoryInSystemExplorer
+import io.github.jhspetersson.turtlecommander.ui.getDisplayPath
 
 object TabContextMenuState {
     var clickedTabIndex: Int = -1
@@ -141,7 +142,7 @@ class TabSearchInDirectoryAction : TabContextAction() {
         val (panel, tabIndex) = resolveTabContext(e)
         val tab = panel?.getTabAt(tabIndex) ?: return
         val project = e.project ?: return
-        val dialog = FileSearchDialog(project, tab.currentPath)
+        val dialog = FileSearchDialog(project, tab.currentPath, shownRoot = tab.takeIf { it.isInsideArchive }?.getDisplayPath())
         if (!dialog.showAndGet()) return
         val criteria = dialog.getCriteria()
         panel.openSearchTab(criteria)

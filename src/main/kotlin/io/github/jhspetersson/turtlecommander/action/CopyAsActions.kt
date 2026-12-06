@@ -15,6 +15,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.nio.file.Path
 
 private fun resolveEntry(): FileEntry? = FileContextMenuState.clickedEntry
 
@@ -76,9 +77,11 @@ abstract class EntryCopyFullPathAction : EdtAction() {
         e.presentation.isEnabled = entry != null && !entry.isParentLink
     }
 
+    protected open fun fullPath(entry: FileEntry, e: AnActionEvent): String = entryFullPath(entry, tab(e))
+
     override fun actionPerformed(e: AnActionEvent) {
         val entry = entry() ?: return
-        CopyPasteManager.copyTextToClipboard(entryFullPath(entry, tab(e)))
+        CopyPasteManager.copyTextToClipboard(fullPath(entry, e))
     }
 }
 
@@ -92,9 +95,11 @@ abstract class EntryCopyParentPathAction : EdtAction() {
         e.presentation.isEnabled = entry != null && !entry.isParentLink
     }
 
+    protected open fun parentPath(entry: FileEntry, e: AnActionEvent): String = entryParentPath(entry, tab(e))
+
     override fun actionPerformed(e: AnActionEvent) {
         val entry = entry() ?: return
-        CopyPasteManager.copyTextToClipboard(entryParentPath(entry, tab(e)))
+        CopyPasteManager.copyTextToClipboard(parentPath(entry, e))
     }
 }
 
@@ -133,6 +138,11 @@ abstract class EntryCopyExportAction(
 
     protected open fun tab(e: AnActionEvent): FileTab? = null
 
+    protected open fun pathOf(e: AnActionEvent): (FileEntry) -> String {
+        val tab = tab(e)
+        return { entryFullPath(it, tab) }
+    }
+
     override fun update(e: AnActionEvent) {
         e.presentation.isEnabled = targets(e).isNotEmpty()
     }
@@ -140,8 +150,7 @@ abstract class EntryCopyExportAction(
     override fun actionPerformed(e: AnActionEvent) {
         val entries = targets(e)
         if (entries.isEmpty()) return
-        val tab = tab(e)
-        CopyPasteManager.copyTextToClipboard(format(entries) { entryFullPath(it, tab) })
+        CopyPasteManager.copyTextToClipboard(format(entries, pathOf(e)))
     }
 }
 
@@ -402,10 +411,13 @@ class SearchCopyAsNameAction : EntryCopyNameAction() {
 
 class SearchCopyAsFullPathAction : EntryCopyFullPathAction() {
     override fun entry(): FileEntry? = SearchContextMenuState.clickedEntry
+    override fun fullPath(entry: FileEntry, e: AnActionEvent): String = SearchContextMenuState.shownPath(entry.path)
 }
 
 class SearchCopyAsParentPathAction : EntryCopyParentPathAction() {
     override fun entry(): FileEntry? = SearchContextMenuState.clickedEntry
+    override fun parentPath(entry: FileEntry, e: AnActionEvent): String =
+        entry.path.parent?.let { SearchContextMenuState.shownPath(it) } ?: ""
 }
 
 /**
@@ -441,19 +453,30 @@ class SearchCopyAsUserGroupAction : EntryCopyAttributeAction({ userGroupOf(it) }
 
 class SearchCopyAsCsvAction : EntryCopyExportAction({ entries, pathOf -> entriesToCsv(entries, exportColumnIds(), pathOf) }) {
     override fun targets(e: AnActionEvent): List<FileEntry> = collectSearchTargetEntries()
+    override fun pathOf(e: AnActionEvent): (FileEntry) -> String = SearchContextMenuState.shownPathOfEntries()
 }
 
 class SearchCopyAsJsonAction : EntryCopyExportAction({ entries, pathOf -> entriesToJson(entries, exportColumnIds(), pathOf) }) {
     override fun targets(e: AnActionEvent): List<FileEntry> = collectSearchTargetEntries()
+    override fun pathOf(e: AnActionEvent): (FileEntry) -> String = SearchContextMenuState.shownPathOfEntries()
 }
 
 object SearchContextMenuState {
     var clickedEntry: FileEntry? = null
     var selectedEntries: List<FileEntry> = emptyList()
+    var shownPathOf: ((Path) -> String)? = null
+
+    fun shownPath(path: Path): String = shownPathOf?.invoke(path) ?: path.toString()
+
+    fun shownPathOfEntries(): (FileEntry) -> String {
+        val shown = shownPathOf
+        return { entry -> shown?.invoke(entry.path) ?: entry.path.toString() }
+    }
 
     /** Release entry references once the search results context menu closes. */
     fun clear() {
         clickedEntry = null
         selectedEntries = emptyList()
+        shownPathOf = null
     }
 }

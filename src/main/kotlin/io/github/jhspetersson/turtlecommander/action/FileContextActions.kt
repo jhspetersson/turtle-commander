@@ -97,7 +97,7 @@ class ContextSearchInDirectoryAction : EdtAction() {
         val entry = FileContextMenuState.clickedEntry ?: return
         val tab = FileContextMenuState.clickedTab
         val project = e.project ?: return
-        val dialog = FileSearchDialog(project, entry.path)
+        val dialog = FileSearchDialog(project, entry.path, shownRoot = tab?.takeIf { it.isInsideArchive }?.let { entryFullPath(entry, it) })
         if (!dialog.showAndGet()) return
         val criteria = dialog.getCriteria()
         val stateService = project.service<FileManagerStateService>()

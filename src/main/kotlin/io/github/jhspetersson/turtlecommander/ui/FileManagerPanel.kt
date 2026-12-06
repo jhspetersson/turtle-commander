@@ -465,7 +465,10 @@ class FileManagerPanel(
     }
 
     private fun searchTabTitle(criteria: FileSearchCriteria): String =
-        "Search: ${criteria.namePattern ?: criteria.rootPath.fileName ?: "Results"}"
+        "Search: ${criteria.namePattern ?: shownRootName(criteria) ?: criteria.rootPath.fileName ?: "Results"}"
+
+    private fun shownRootName(criteria: FileSearchCriteria): String? =
+        criteria.shownRoot?.trimEnd('/', '\\')?.substringAfterLast('/')?.substringAfterLast('\\')?.ifEmpty { null }
 
     private fun updateSearchTabTitle(searchPanel: SearchResultsPanel, title: String) {
         val index = tabbedPane.indexOfComponent(searchPanel)

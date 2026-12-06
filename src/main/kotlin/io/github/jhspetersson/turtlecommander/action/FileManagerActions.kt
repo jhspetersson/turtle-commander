@@ -10,6 +10,7 @@ import com.intellij.openapi.wm.ToolWindowManager
 import io.github.jhspetersson.turtlecommander.dialog.FileSearchDialog
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.ui.*
+import io.github.jhspetersson.turtlecommander.ui.getDisplayPath
 
 internal fun findActiveTab(e: AnActionEvent): FileTab? {
     val project = e.project ?: return null
@@ -208,7 +209,7 @@ class SearchFilesAction : FileManagerAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val tab = findActiveTab(e) ?: return
         val project = e.project ?: return
-        val dialog = FileSearchDialog(project, tab.currentPath)
+        val dialog = FileSearchDialog(project, tab.currentPath, shownRoot = tab.takeIf { it.isInsideArchive }?.getDisplayPath())
         if (!dialog.showAndGet()) return
         val criteria = dialog.getCriteria()
         val stateService = project.service<FileManagerStateService>()

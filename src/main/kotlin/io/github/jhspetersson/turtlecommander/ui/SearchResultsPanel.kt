@@ -131,6 +131,8 @@ class SearchResultsPanel(
                     } else {
                         SearchContextMenuState.clickedEntry = null
                     }
+                    val shownBy = criteria
+                    SearchContextMenuState.shownPathOf = { shownBy.shownPath(it) }
                     SearchContextMenuState.selectedEntries = table.selectedRows
                         .map { table.convertRowIndexToModel(it) }
                         .mapNotNull { tableModel.getEntryAt(it) }
@@ -468,7 +470,7 @@ class SearchResultsPanel(
                 else -> FileTypeManager.getInstance().getFileTypeByFileName(entry.name).icon
                     ?: AllIcons.FileTypes.Any_type
             }
-            toolTipText = entry?.path?.toString()
+            toolTipText = entry?.let { criteria.shownPath(it.path) }
             text = highlightSpeedSearchMatches(table, value?.toString().orEmpty())
             return this
         }

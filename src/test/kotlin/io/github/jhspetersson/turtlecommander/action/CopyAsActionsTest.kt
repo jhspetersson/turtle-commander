@@ -574,4 +574,23 @@ class CopyAsActionsTest : BasePlatformTestCase() {
         assertTrue(text, text.contains("a"))
         assertTrue(text, text.contains("b"))
     }
+
+    private fun copiedBy(action: com.intellij.openapi.actionSystem.AnAction): String {
+        action.actionPerformed(TestActionEvent.createTestEvent(action))
+        return com.intellij.openapi.ide.CopyPasteManager.getInstance()
+            .getContents<String>(java.awt.datatransfer.DataFlavor.stringFlavor) ?: ""
+    }
+
+    fun testSearchCopyActionsUseTheShownPathOfAnArchiveResult() {
+        val found = fileEntry("found.txt", "/inner/sub")
+        SearchContextMenuState.clickedEntry = found
+        SearchContextMenuState.shownPathOf = { path -> "shown:" + path.fileName }
+
+        assertEquals("shown:found.txt", copiedBy(SearchCopyAsFullPathAction()))
+        assertEquals("shown:sub", copiedBy(SearchCopyAsParentPathAction()))
+        assertEquals("shown:found.txt", entriesToCsv(listOf(found), listOf("Path"), SearchContextMenuState.shownPathOfEntries()).trim().lines().last())
+
+        SearchContextMenuState.clear()
+        assertEquals(found.path.toString(), SearchContextMenuState.shownPath(found.path))
+    }
 }

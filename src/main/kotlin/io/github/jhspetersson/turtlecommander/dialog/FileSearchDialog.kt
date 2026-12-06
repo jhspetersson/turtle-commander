@@ -42,7 +42,18 @@ data class FileSearchCriteria(
     val groupPattern: String? = null,
     val permissionsFilter: PermissionsFilter? = null,
     val symlinkFilter: SymlinkSearchFilter = SymlinkSearchFilter.ANY,
-)
+    val shownRoot: String? = null,
+) {
+    fun shownPath(path: Path): String {
+        val shown = shownRoot ?: return path.toString()
+        val below = runCatching { path.takeIf { it.startsWith(rootPath) }?.let { rootPath.relativize(it) } }.getOrNull()
+            ?: return path.toString()
+        val names = below.map { it.toString() }.filter { it.isNotEmpty() }
+        if (names.isEmpty()) return shown
+        val separator = if (shown.contains('\\')) "\\" else "/"
+        return shown.trimEnd('/', '\\') + separator + names.joinToString(separator)
+    }
+}
 
 /** Whether a search includes, requires, or excludes symbolic links. */
 enum class SymlinkSearchFilter { ANY, ONLY, EXCLUDE }
@@ -82,6 +93,7 @@ class FileSearchDialog(
     project: Project,
     private val initialRoot: Path,
     initialCriteria: FileSearchCriteria? = null,
+    private val shownRoot: String? = initialCriteria?.shownRoot,
 ) : DialogWrapper(project) {
 
     companion object {
@@ -115,7 +127,9 @@ class FileSearchDialog(
         private val DATE_RANGE_PATTERN = Regex("([0-9]{4})(?:-([0-9]{1,2})(?:-([0-9]{1,2})(?: ([0-9]{1,2}):([0-9]{2}))?)?)?")
     }
 
-    internal val rootField = JBTextField(initialRoot.toString())
+    private val initialRootText = shownRoot ?: initialRoot.toString()
+
+    internal val rootField = JBTextField(initialRootText)
 
     private val nameCheckBox = JCheckBox("Search by name", initialCriteria == null || initialCriteria.namePattern != null)
     private val nameCombo = ComboBox<String>().apply {
@@ -653,9 +667,22 @@ class FileSearchDialog(
         }
     }
 
+    private fun belowShownRoot(text: String): List<String>? {
+        val shown = shownRoot?.trimEnd('/', '\\') ?: return null
+        if (text.length <= shown.length || !text.startsWith(shown)) return null
+        if (text[shown.length] != '/' && text[shown.length] != '\\') return null
+        return text.substring(shown.length).split('/', '\\').filter { it.isNotEmpty() }
+    }
+
+    private fun shownRootChosen(): String? {
+        val text = rootField.text.trim()
+        return if (shownRoot != null && (text == initialRootText || belowShownRoot(text) != null)) text else null
+    }
+
     private fun rootPath(): Path {
         val text = rootField.text.trim()
-        if (text == initialRoot.toString()) return initialRoot
+        if (text == initialRootText) return initialRoot
+        belowShownRoot(text)?.let { names -> return names.fold(initialRoot) { path, name -> path.resolve(name) } }
         if (initialRoot.fileSystem != FileSystems.getDefault()) {
             val inside = runCatching { initialRoot.fileSystem.getPath(text).takeIf { Files.exists(it) } }.getOrNull()
             if (inside != null) return inside
@@ -764,6 +791,7 @@ class FileSearchDialog(
 
         return FileSearchCriteria(
             rootPath = rootPath(),
+            shownRoot = shownRootChosen(),
             namePattern = namePattern,
             namePatternMode = nameMode,
             caseSensitive = caseSensitiveCheckBox.isSelected,
