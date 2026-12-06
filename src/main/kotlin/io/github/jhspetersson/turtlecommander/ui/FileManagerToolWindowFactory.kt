@@ -292,7 +292,7 @@ class FileManagerToolWindowFactory : ToolWindowFactory, DumbAware {
 
     override fun shouldBeAvailable(project: Project) = true
 
-    private fun applyCommandBarStyle(bar: JPanel, barStyle: ComponentStyle, buttonStyle: ComponentStyle) {
+    internal fun applyCommandBarStyle(bar: JPanel, barStyle: ComponentStyle, buttonStyle: ComponentStyle) {
         // Save original defaults on first call
         if (bar.getClientProperty("defaultBg") == null) {
             bar.putClientProperty("defaultBg", bar.background)
@@ -302,7 +302,6 @@ class FileManagerToolWindowFactory : ToolWindowFactory, DumbAware {
         val barBg = barStyle.parsedBackgroundColor()
         bar.background = barBg ?: defaultBarBg
 
-        val btnFont = buttonStyle.getFont(null)
         val btnFg = buttonStyle.parsedFontColor()
         val btnBg = buttonStyle.parsedBackgroundColor()
         for (comp in bar.components) {
@@ -312,7 +311,8 @@ class FileManagerToolWindowFactory : ToolWindowFactory, DumbAware {
                     comp.putClientProperty("defaultFg", comp.foreground)
                     comp.putClientProperty("defaultBg", comp.background)
                 }
-                comp.font = btnFont ?: comp.getClientProperty("defaultFont") as? Font ?: comp.font
+                val defaultFont = comp.getClientProperty("defaultFont") as? Font ?: comp.font
+                comp.font = buttonStyle.getFont(defaultFont) ?: defaultFont
                 comp.foreground = btnFg ?: comp.getClientProperty("defaultFg") as? Color ?: comp.foreground
                 comp.background = btnBg ?: comp.getClientProperty("defaultBg") as? Color ?: comp.background
                 comp.isContentAreaFilled = btnBg == null
