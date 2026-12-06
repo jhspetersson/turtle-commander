@@ -4,6 +4,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class ExecuteBits(
@@ -19,18 +20,16 @@ class ExecuteBits(
     private val pending = ConcurrentHashMap<Path, CompletableFuture<Boolean>>()
 
     fun isExecutable(path: Path): Boolean {
-        val now = clock()
-        known[path]?.takeIf { now - it.at < keepMillis }?.let { return it.executable }
-        var started = false
-        val answer = pending.computeIfAbsent(path) {
-            started = true
-            CompletableFuture.supplyAsync { runCatching { probe(path) }.getOrDefault(false) }.whenComplete { executable, _ ->
-                if (known.size > MAX_KNOWN) known.clear()
-                known[path] = Known(executable == true, clock())
-                pending.remove(path)
-            }
+        known[path]?.takeIf { clock() - it.at < keepMillis }?.let { return it.executable }
+        val answer = CompletableFuture<Boolean>()
+        if (pending.putIfAbsent(path, answer) != null) return false
+        probes.execute {
+            val executable = runCatching { probe(path) }.getOrDefault(false)
+            if (known.size > MAX_KNOWN) known.clear()
+            known[path] = Known(executable, clock())
+            pending.remove(path, answer)
+            answer.complete(executable)
         }
-        if (!started && !answer.isDone) return false
         return try {
             answer.get(waitMillis, TimeUnit.MILLISECONDS)
         } catch (_: Exception) {
@@ -40,6 +39,9 @@ class ExecuteBits(
 
     companion object {
         private const val MAX_KNOWN = 512
+        private val probes = Executors.newCachedThreadPool { task ->
+            Thread(task, "turtle-execute-bit").apply { isDaemon = true }
+        }
         val shared = ExecuteBits()
     }
 }
