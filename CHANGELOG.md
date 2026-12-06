@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Color rules apply their font style and size
 - Partly styled command-bar buttons keep the rest of their own font
 - Multi-rename handles very long file names
 - Split by number of parts writes exactly that many parts

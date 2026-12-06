@@ -48,6 +48,18 @@ private val struckFonts = ConcurrentHashMap<Font, Font>()
 internal fun strikeFont(base: Font, strikethrough: Boolean): Font =
     if (strikethrough) struckFonts.computeIfAbsent(base) { it.deriveFont(STRIKE_FONT_ATTRS) } else base
 
+private data class RuleFontKey(val base: Font, val style: Int?, val size: Int?)
+
+private val ruleFonts = ConcurrentHashMap<RuleFontKey, Font>()
+
+internal fun ruleFont(base: Font, style: Int?, size: Int?): Font {
+    if (style == null && size == null) return base
+    if (ruleFonts.size > 256) ruleFonts.clear()
+    return ruleFonts.computeIfAbsent(RuleFontKey(base, style, size)) {
+        base.deriveFont(style ?: base.style, (size ?: base.size).toFloat())
+    }
+}
+
 private val INVALID_COLOR = Any()
 private val parsedHexColors = ConcurrentHashMap<String, Any>()
 
@@ -236,15 +248,11 @@ internal class StyledFileNameCellRenderer(
             else -> resolved.fontJBColor() ?: style?.parsedFontColor() ?: table.foreground
         }
 
-        val fontStyle = style?.getFont(table.font)?.style ?: Font.PLAIN
-        val attrs = nameTextAttributes(fontStyle, fg, resolved.strikethrough)
+        val columnFont = style?.getFont(table.font) ?: table.font
+        val attrs = nameTextAttributes(resolved.fontStyle ?: columnFont.style, fg, resolved.strikethrough)
         val text = value as? String ?: value?.toString().orEmpty()
         append(text, attrs)
-
-        if (style != null) {
-            val f = style.getFont(table.font)
-            if (f != null) font = f
-        }
+        font = ruleFont(columnFont, null, resolved.fontSize)
 
         SpeedSearchUtil.applySpeedSearchHighlighting(table, this, true, selected)
 
@@ -361,8 +369,9 @@ internal class FileListCellRenderer(private val tab: FileTab) : ColoredListCellR
             selected -> null
             else -> resolved.fontJBColor()
         }
-        val attrs = nameTextAttributes(SimpleTextAttributes.STYLE_PLAIN, fg, resolved.strikethrough)
+        val attrs = nameTextAttributes(resolved.fontStyle ?: SimpleTextAttributes.STYLE_PLAIN, fg, resolved.strikethrough)
         append(entry.name, attrs)
+        font = ruleFont(list.font, null, resolved.fontSize)
         SpeedSearchUtil.applySpeedSearchHighlighting(list, this, true, selected)
     }
 }
@@ -419,7 +428,7 @@ internal class FileThumbnailCellRenderer(private val tab: FileTab) : ListCellRen
         val displayName = if (name.length > 16) name.substring(0, 14) + "\u2026" else name
         nameLabel.text = highlightSpeedSearchMatches(list, displayName)
         nameLabel.toolTipText = name
-        nameLabel.font = strikeFont(list.font, resolved.strikethrough == true)
+        nameLabel.font = strikeFont(ruleFont(list.font, resolved.fontStyle, resolved.fontSize), resolved.strikethrough == true)
         val isMarked = entry.path in tab.markedPaths
         val isCursor = index == list.selectionModel.leadSelectionIndex
         if (isMarked && isCursor) {
@@ -486,8 +495,9 @@ internal class FileTreeCellRenderer(private val tab: FileTab) : ColoredTreeCellR
             selected -> null
             else -> resolved.fontJBColor()
         }
-        val attrs = nameTextAttributes(SimpleTextAttributes.STYLE_PLAIN, fg, resolved.strikethrough)
+        val attrs = nameTextAttributes(resolved.fontStyle ?: SimpleTextAttributes.STYLE_PLAIN, fg, resolved.strikethrough)
         append(entry.name, attrs)
+        font = ruleFont(tree.font, null, resolved.fontSize)
         SpeedSearchUtil.applySpeedSearchHighlighting(tree, this, true, selected)
     }
 }
