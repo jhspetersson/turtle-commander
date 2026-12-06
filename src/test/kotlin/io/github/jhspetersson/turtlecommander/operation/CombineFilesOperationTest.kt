@@ -458,4 +458,13 @@ class CombineFilesOperationTest {
 
         assertEquals(null, CombineFilesOperation.missingPart(dir, "demo", chunks, recordedParts = 2))
     }
+
+    @Test
+    fun `a later part whose name differs only by case counts where the folder ignores case`() {
+        val dir = chunkDir("report.001", "REPORT.003")
+        org.junit.Assume.assumeTrue(Files.exists(dir.resolve("REPORT.001")))
+        val chunks = CombineFilesOperation.findChunkFiles(dir, "report")
+
+        assertEquals("report.002", CombineFilesOperation.missingPart(dir, "report", chunks, recordedParts = null))
+    }
 }

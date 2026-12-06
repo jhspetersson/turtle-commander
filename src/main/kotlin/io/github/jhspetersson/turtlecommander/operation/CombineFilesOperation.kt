@@ -76,10 +76,11 @@ object CombineFilesOperation {
             if (chunks.size >= recordedParts) return null
             return baseFileName + "." + next.toString().padStart(width ?: 3, '0')
         }
+        val ignoreCase = MultiRenameTemplate.isCaseInsensitiveDirectory(directory)
         val laterWidth = Files.newDirectoryStream(directory).use { stream ->
             stream.mapNotNull { path ->
                 val name = path.fileName.toString()
-                if (!name.startsWith("$baseFileName.")) return@mapNotNull null
+                if (!name.startsWith("$baseFileName.", ignoreCase)) return@mapNotNull null
                 val number = name.substring(baseFileName.length + 1)
                 val isLaterPart = number.length in 3..6 && number.all { it.isDigit() } &&
                     (width == null || number.length == width) && number.toInt() > chunks.size
