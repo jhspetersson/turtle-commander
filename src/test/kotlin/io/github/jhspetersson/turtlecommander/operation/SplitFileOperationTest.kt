@@ -397,14 +397,6 @@ class SplitFileOperationTest {
     }
 
     @Test
-    fun `chunkSizeForParts never yields zero`() {
-        assertEquals(1L, SplitFileOperation.chunkSizeForParts(0, 2))
-        assertEquals(50L, SplitFileOperation.chunkSizeForParts(100, 2))
-        assertEquals(51L, SplitFileOperation.chunkSizeForParts(101, 2))
-        assertEquals(1L, SplitFileOperation.chunkSizeForParts(1, 9999))
-    }
-
-    @Test
     fun `split returns the number of chunks written`() {
         val source = createTempFile(ByteArray(1000))
         val targetDir = createTempDir()
@@ -541,5 +533,36 @@ class SplitFileOperationTest {
         assertEquals(3, written)
         assertEquals(100L, Files.size(targetDir.resolve("$name.001")))
         assertEquals(4L, Files.list(targetDir).use { it.count() })
+    }
+
+    @Test
+    fun `split by parts writes the requested number of parts`() {
+        for ((size, parts) in listOf(10 to 6, 100 to 30, 10_000 to 300, 7 to 7, 101 to 2)) {
+            val content = ByteArray(size) { (it % 251).toByte() }
+            val source = createTempFile(content)
+            val out = createTempDir()
+
+            val written = SplitFileOperation.split(source, out, 0, { _, _, _, _ -> }, { false }, parts)
+
+            assertEquals("$size bytes into $parts", parts, written)
+            val chunks = SplitFileOperation.existingChunkFiles(out, source.fileName.toString())
+                .filter { !it.fileName.toString().endsWith(".crc") }
+                .sortedBy { it.fileName.toString() }
+            assertEquals(parts, chunks.size)
+            val sizes = chunks.map { Files.size(it) }
+            assertTrue("sizes $sizes", sizes.max() - sizes.min() <= 1)
+            assertArrayEquals(content, chunks.flatMap { Files.readAllBytes(it).toList() }.toByteArray())
+        }
+    }
+
+    @Test
+    fun `split by parts refuses more parts than the file has bytes`() {
+        val source = createTempFile(ByteArray(3))
+        val out = createTempDir()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            SplitFileOperation.split(source, out, 0, { _, _, _, _ -> }, { false }, 5)
+        }
+        assertTrue(Files.list(out).use { it.count() } == 0L)
     }
 }

@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Split by number of parts writes exactly that many parts
 - Two tabs inside the same archive nested more than one level deep now pick up each other's saved changes
 - Refresh keeps the thumbnails of images that have not changed instead of rebuilding them for the whole folder tree
 - Content search can be canceled or paused inside a large file, even one without line breaks

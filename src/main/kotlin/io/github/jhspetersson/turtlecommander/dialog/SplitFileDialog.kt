@@ -141,6 +141,8 @@ class SplitFileDialog(
         if (isSplitBySize) {
             val size = try { chunkSize } catch (_: Exception) { 0L }
             validateChunkSize(size, fileSize)?.let { return ValidationInfo(it, sizeCombo) }
+        } else if (fileSize > 0 && numberOfParts > fileSize) {
+            return ValidationInfo("The file has only $fileSize byte(s)", partsSpinner)
         }
         return null
     }

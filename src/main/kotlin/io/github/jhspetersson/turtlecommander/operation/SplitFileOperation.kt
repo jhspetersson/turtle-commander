@@ -20,11 +20,22 @@ object SplitFileOperation {
         chunkSize: Long,
         onProgress: (chunkIndex: Int, totalChunks: Int, bytesWritten: Long, totalBytes: Long) -> Unit,
         isCancelled: () -> Boolean,
+        parts: Int = 0,
     ): Int {
-        require(chunkSize > 0) { "Chunk size must be positive, got $chunkSize" }
+        require(parts > 0 || chunkSize > 0) { "Chunk size must be positive, got $chunkSize" }
         val fileSize = Files.size(sourceFile)
+        require(parts <= 0 || fileSize == 0L || parts <= fileSize) {
+            "Cannot split $fileSize byte(s) into $parts parts"
+        }
         val fileName = sourceFile.fileName.toString()
-        val chunkCount = chunkCount(fileSize, chunkSize)
+        val chunkCount = when {
+            parts <= 0 -> chunkCount(fileSize, chunkSize)
+            fileSize == 0L -> 1L
+            else -> parts.toLong()
+        }
+        val sizeOfChunk: (Int) -> Long = { index ->
+            if (parts <= 0) chunkSize else fileSize / parts + if (index <= fileSize % parts) 1 else 0
+        }
         require(chunkCount <= MAX_CHUNKS) { "Chunk size is too small: $chunkCount parts, the limit is $MAX_CHUNKS" }
         val totalChunks = chunkCount.toInt()
         val extensionWidth = extensionWidth(totalChunks)
@@ -56,15 +67,16 @@ object SplitFileOperation {
                     val chunkPath = chunkPath(targetDirectory, fileName, chunkIndex, extensionWidth)
                     val tempPath = tempPath(chunkPath, token)
                     var chunkBytesWritten = 0L
+                    val chunkLimit = sizeOfChunk(chunkIndex)
                     val chunkOutput = Files.newOutputStream(tempPath, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
                     pendingChunks.add(tempPath to chunkPath)
 
                     BufferedOutputStream(chunkOutput, BUFFER_SIZE).use { output ->
                         val buffer = ByteArray(BUFFER_SIZE)
-                        while (chunkBytesWritten < chunkSize && totalBytesRead < fileSize) {
+                        while (chunkBytesWritten < chunkLimit && totalBytesRead < fileSize) {
                             if (isCancelled()) { cancelled = true; return@use }
 
-                            val toRead = minOf(BUFFER_SIZE.toLong(), chunkSize - chunkBytesWritten, fileSize - totalBytesRead).toInt()
+                            val toRead = minOf(BUFFER_SIZE.toLong(), chunkLimit - chunkBytesWritten, fileSize - totalBytesRead).toInt()
                             val bytesRead = input.read(buffer, 0, toRead)
                             if (bytesRead == -1) {
                                 throw IOException(
@@ -147,11 +159,6 @@ object SplitFileOperation {
 
     fun chunkCount(fileSize: Long, chunkSize: Long): Long =
         if (fileSize <= 0L) 1L else (fileSize - 1) / chunkSize + 1
-
-    fun chunkSizeForParts(fileSize: Long, parts: Int): Long {
-        require(parts > 0) { "Part count must be positive, got $parts" }
-        return maxOf(1L, (fileSize + parts - 1) / parts)
-    }
 
     fun existingChunkFiles(targetDirectory: Path, fileName: String): List<Path> {
         if (!Files.isDirectory(targetDirectory)) return emptyList()

@@ -556,18 +556,8 @@ internal fun FileTab.performSplitFile() {
     val targetDir = resolveDestinationPath(dialog.targetDirectory, destinationBasePath)
 
     fileOps.launch {
-        val chunkSize = try {
-            withContext(Dispatchers.IO) {
-                if (dialog.isSplitBySize) {
-                    dialog.chunkSize
-                } else {
-                    SplitFileOperation.chunkSizeForParts(Files.size(entry.path), dialog.numberOfParts)
-                }
-            }
-        } catch (e: Exception) {
-            fileErrorNotification("Failed to split ${entry.name}: ${e.message}")
-            return@launch
-        }
+        val chunkSize = if (dialog.isSplitBySize) dialog.chunkSize else 0L
+        val parts = if (dialog.isSplitBySize) 0 else dialog.numberOfParts
         try {
             withContext(Dispatchers.IO) { Files.createDirectories(targetDir) }
         } catch (e: Exception) {
@@ -595,6 +585,7 @@ internal fun FileTab.performSplitFile() {
                             sourceFile = entry.path,
                             targetDirectory = targetDir,
                             chunkSize = chunkSize,
+                            parts = parts,
                             onProgress = { chunkIndex, totalChunks, bytesWritten, totalBytes ->
                                 indicator.fraction = if (totalBytes > 0) bytesWritten.toDouble() / totalBytes else 1.0
                                 indicator.text = "Writing chunk $chunkIndex of $totalChunks"
