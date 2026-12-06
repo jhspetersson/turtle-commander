@@ -1313,7 +1313,7 @@ private fun recreateLink(source: Path, target: Path, replaceExisting: Boolean) {
 
 internal fun targetIsInsideSource(source: Path, target: Path): Boolean =
     try {
-        resolveExistingPrefix(target).startsWith(resolveExistingPrefix(source))
+        source.fileSystem == target.fileSystem && resolveExistingPrefix(target).startsWith(resolveExistingPrefix(source))
     } catch (_: Exception) {
         false
     }
