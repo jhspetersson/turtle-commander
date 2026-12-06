@@ -90,4 +90,39 @@ class SymlinkCopyWithoutPrivilegeTest {
         assertTrue(Files.isSymbolicLink(destination.resolve("up")))
         assertEquals(listOf("to"), Files.list(dir.resolve("elsewhere")).use { s -> s.map { it.fileName.toString() }.toList() })
     }
+
+    @Test
+    fun `a link to a folder keeps its kind when a file holds the folder's name at the destination`() {
+        val source = Files.createDirectories(dir.resolve("from"))
+        Files.writeString(Files.createDirectories(source.resolve("folder")).resolve("inside.txt"), "inside")
+        val folderLink = source.resolve("to-folder")
+        Files.createSymbolicLink(folderLink, Path.of("folder"))
+        val destination = Files.createDirectories(dir.resolve("to"))
+        Files.writeString(destination.resolve("folder"), "a file in the way")
+
+        copyPreservingAttributes(folderLink, destination.resolve("to-folder"), replaceExisting = false, nofollow = true)
+
+        assertEquals("a file in the way", Files.readString(destination.resolve("folder")))
+        assertEquals(listOf("folder", "to-folder"), Files.list(destination).use { s -> s.map { it.fileName.toString() }.sorted().toList() })
+        Files.delete(destination.resolve("folder"))
+        Files.writeString(Files.createDirectories(destination.resolve("folder")).resolve("inside.txt"), "inside")
+        assertTrue(Files.isDirectory(destination.resolve("to-folder")))
+        assertEquals("inside", Files.readString(destination.resolve("to-folder").resolve("inside.txt")))
+    }
+
+    @Test
+    fun `a link to a folder two levels up keeps its kind and makes no folders there`() {
+        val source = Files.createDirectories(dir.resolve("from").resolve("a").resolve("b"))
+        Files.createDirectories(dir.resolve("from").resolve("shared"))
+        val folderLink = source.resolve("up")
+        Files.createSymbolicLink(folderLink, Path.of("..").resolve("..").resolve("shared"))
+        val destination = Files.createDirectories(dir.resolve("to").resolve("a").resolve("b"))
+
+        copyPreservingAttributes(folderLink, destination.resolve("up"), replaceExisting = false, nofollow = true)
+
+        assertEquals(listOf("a"), Files.list(dir.resolve("to")).use { s -> s.map { it.fileName.toString() }.toList() })
+        assertEquals(listOf("up"), Files.list(destination).use { s -> s.map { it.fileName.toString() }.toList() })
+        Files.writeString(Files.createDirectories(dir.resolve("to").resolve("shared")).resolve("inside.txt"), "inside")
+        assertTrue(Files.isDirectory(destination.resolve("up")))
+    }
 }

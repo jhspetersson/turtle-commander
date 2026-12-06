@@ -366,7 +366,12 @@ internal fun isDirectoryLink(link: Path): Boolean {
 
 internal fun createSymbolicLinkOfKind(link: Path, linkTarget: Path, directoryLink: Boolean) {
     val resolved = (link.parent ?: link).resolve(linkTarget).normalize()
-    if (!directoryLink || Files.exists(resolved, LinkOption.NOFOLLOW_LINKS)) {
+    if (!directoryLink || Files.isDirectory(resolved)) {
+        Files.createSymbolicLink(link, linkTarget)
+        return
+    }
+    if (!linkTarget.isAbsolute && createDirectoryLinkInScratch(link, linkTarget)) return
+    if (Files.exists(resolved, LinkOption.NOFOLLOW_LINKS)) {
         Files.createSymbolicLink(link, linkTarget)
         return
     }
@@ -387,6 +392,31 @@ internal fun createSymbolicLinkOfKind(link: Path, linkTarget: Path, directoryLin
         Files.createSymbolicLink(link, linkTarget)
     } finally {
         for (directory in placeholders.asReversed()) runCatching { Files.delete(directory) }
+    }
+}
+
+private fun createDirectoryLinkInScratch(link: Path, linkTarget: Path): Boolean {
+    val scratch = stagingSibling(link, "link")
+    return try {
+        val levelsUp = linkTarget.normalize().takeWhile { it.toString() == ".." }.count()
+        var holder = scratch
+        repeat(levelsUp) { holder = holder.resolve("d") }
+        Files.createDirectories(holder)
+        val stand = holder.resolve(linkTarget).normalize()
+        if (!stand.startsWith(scratch)) return false
+        Files.createDirectories(stand)
+        val staged = holder.resolve(link.fileName)
+        Files.createSymbolicLink(staged, linkTarget)
+        Files.move(staged, link)
+        true
+    } catch (_: Exception) {
+        false
+    } finally {
+        runCatching {
+            Files.walk(scratch).use { stream ->
+                stream.sorted(Comparator.reverseOrder()).forEach { runCatching { Files.delete(it) } }
+            }
+        }
     }
 }
 
