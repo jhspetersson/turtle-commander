@@ -362,37 +362,41 @@ internal fun FileTab.notifySharedVfsMutated() {
 
 internal fun FileTab.onSharedVfsMutated() {
     fileOps.launch {
-        val first = vfsStack.firstOrNull() ?: return@launch
-        val vfs = first.vfs
-        val nested = vfsStack.getOrNull(1)
-        val nestedPosition = if (nested != null && vfsStack.size == 2 && currentVfs === nested.vfs) {
-            vfsRelativePath(nested.vfs, currentPath)
-        } else {
-            null
-        }
+        val stack = vfsStack.toList()
+        val first = stack.firstOrNull() ?: return@launch
+        val innermost = stack.last()
+        val position = if (currentVfs === innermost.vfs) vfsRelativePath(innermost.vfs, currentPath) else null
         val refreshed = withContext(Dispatchers.IO) {
             vfsWriteMutex.withLock {
-                val second = vfsStack.getOrNull(1)
-                if (second != null) {
-                    val rel = vfsRelativePath(vfs, second.parentPath)
-                    second.parentPath = if (rel.isEmpty()) vfs.root else vfs.root.resolve(rel)
+                val current = vfsStack.toList()
+                if (current.size != stack.size || current.indices.any { current[it] !== stack[it] }) return@withLock false
+                val names = (1 until stack.size).map { level ->
+                    runCatching { vfsRelativePath(stack[level - 1].vfs, stack[level].parentPath) }.getOrNull()
                 }
-                second != null && second === nested && vfsStack.size == 2 &&
-                    runCatching { second.takeParentCopy() }.getOrDefault(false)
+                var any = false
+                for (level in 1 until stack.size) {
+                    val name = names[level - 1] ?: break
+                    val parent = stack[level - 1].vfs
+                    val entry = stack[level]
+                    entry.parentPath = if (name.isEmpty()) parent.root else parent.root.resolve(name)
+                    if (runCatching { entry.takeParentCopy() }.getOrDefault(false)) any = true
+                }
+                any
             }
         }
-        if (refreshed && nested != null && nestedPosition != null && currentVfs === nested.vfs) {
-            val newPath = if (nestedPosition.isEmpty()) nested.vfs.root else nested.vfs.root.resolve(nestedPosition)
-            val target = withContext(Dispatchers.IO) {
-                if (Files.exists(newPath)) newPath else nested.vfs.root
+        if (stack.size > 1) {
+            if (refreshed && position != null && currentVfs === innermost.vfs) {
+                val newPath = if (position.isEmpty()) innermost.vfs.root else innermost.vfs.root.resolve(position)
+                val target = withContext(Dispatchers.IO) {
+                    if (Files.exists(newPath)) newPath else innermost.vfs.root
+                }
+                navigateTo(target, requestFocus = false)
             }
-            navigateTo(target, requestFocus = false)
-        }
-        if (vfsStack.size == 1 && currentVfs === vfs) {
-            val rel = vfsRelativePath(vfs, currentPath)
-            val newPath = if (rel.isEmpty()) vfs.root else vfs.root.resolve(rel)
+        } else if (currentVfs === first.vfs) {
+            val rel = vfsRelativePath(first.vfs, currentPath)
+            val newPath = if (rel.isEmpty()) first.vfs.root else first.vfs.root.resolve(rel)
             val target = withContext(Dispatchers.IO) {
-                if (Files.exists(newPath)) newPath else vfs.root
+                if (Files.exists(newPath)) newPath else first.vfs.root
             }
             navigateTo(target, requestFocus = false)
         }

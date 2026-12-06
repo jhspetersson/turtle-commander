@@ -268,4 +268,41 @@ class ArchiveRenameWriteBackIntegrationTest : BasePlatformTestCase() {
 
         waitFor("both changes on disk") { innerNamesOnDisk("pair.zip") == setOf("x2.txt", "y2.txt") }
     }
+
+    private fun deepNamesOnDisk(): Set<String>? = try {
+        ZipFile(outerZip.toFile()).use { zf ->
+            val mid = zf.getInputStream(zf.getEntry("mid.zip")).readBytes()
+            ZipInputStream(ByteArrayInputStream(mid)).use { zis ->
+                generateSequence { zis.nextEntry }.firstOrNull { it.name == "deep.zip" }?.let { zipNames(zis.readBytes()) }
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun openTwoLevelsDeep(panel: FileManagerPanel): FileTab {
+        panel.openArchiveEntryInNewTab(outerZip, "mid.zip", false)
+        val tab = panel.getTabAt(1)!!
+        waitFor("tab inside outer.zip") { tab.currentVfs?.owns(tab.currentPath) == true && "mid.zip" in tableNames(tab) }
+        tab.enterVfs(entryNamed(tab, "mid.zip"))
+        waitFor("tab inside mid.zip") { tab.vfsStack.size == 2 && "deep.zip" in tableNames(tab) }
+        tab.enterVfs(entryNamed(tab, "deep.zip"))
+        waitFor("tab inside deep.zip") { tab.vfsStack.size == 3 && "x.txt" in tableNames(tab) }
+        return tab
+    }
+
+    fun testTwoTabsTwoLevelsDeepKeepEachOthersChanges() {
+        val deep = zipBytes("x.txt" to "x".toByteArray(), "y.txt" to "y".toByteArray())
+        Files.write(outerZip, zipBytes("mid.zip" to zipBytes("deep.zip" to deep)))
+        val first = openTwoLevelsDeep(createPanel())
+        val second = openTwoLevelsDeep(createPanel())
+
+        first.performRename(entryNamed(first, "x.txt"), "x2.txt")
+        waitFor("first change on disk") { deepNamesOnDisk() == setOf("x2.txt", "y.txt") }
+        waitFor("second tab shows the first tab's change") { "x2.txt" in tableNames(second) && "x.txt" !in tableNames(second) }
+
+        second.performRename(entryNamed(second, "y.txt"), "y2.txt")
+
+        waitFor("both changes on disk") { deepNamesOnDisk() == setOf("x2.txt", "y2.txt") }
+    }
 }
