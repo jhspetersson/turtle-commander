@@ -74,43 +74,12 @@ fun FileTab.showContextMenu() {
     val popupMenu = am.createActionPopupMenu("TurtleCommander.FileContextMenu", group)
     popupMenu.component.clearStateOnClose { FileContextMenuState.clear() }
 
-    when (viewMode) {
-        ViewMode.TABLE -> {
-            val row = table.selectedRow
-            if (row >= 0) {
-                val rect = table.getCellRect(row, 0, true)
-                popupMenu.component.show(table, rect.x, rect.y + rect.height)
-            } else {
-                popupMenu.component.show(table, 0, 0)
-            }
-        }
-        ViewMode.LIST -> {
-            val index = list.selectedIndex
-            val rect = if (index >= 0) list.getCellBounds(index, index) else null
-            if (rect != null) {
-                popupMenu.component.show(list, rect.x, rect.y + rect.height)
-            } else {
-                popupMenu.component.show(list, 0, 0)
-            }
-        }
-        ViewMode.THUMBNAIL -> {
-            val index = thumbnailList.selectedIndex
-            val rect = if (index >= 0) thumbnailList.getCellBounds(index, index) else null
-            if (rect != null) {
-                popupMenu.component.show(thumbnailList, rect.x, rect.y + rect.height)
-            } else {
-                popupMenu.component.show(thumbnailList, 0, 0)
-            }
-        }
-        ViewMode.TREE -> {
-            val row = tree.leadSelectionRow
-            val rect = if (row >= 0) tree.getRowBounds(row) else null
-            if (rect != null) {
-                popupMenu.component.show(tree, rect.x, rect.y + rect.height)
-            } else {
-                popupMenu.component.show(tree, 0, 0)
-            }
-        }
+    val view = activeView
+    val rect = view.selectedRow.takeIf { it >= 0 }?.let { view.rowBounds(it) }
+    if (rect != null) {
+        popupMenu.component.show(view.component, rect.x, rect.y + rect.height)
+    } else {
+        popupMenu.component.show(view.component, 0, 0)
     }
 }
 

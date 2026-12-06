@@ -44,13 +44,7 @@ fun FileTab.setViewMode(mode: ViewMode) {
 
     viewMode = mode
     syncListModels()
-    val card = when (mode) {
-        ViewMode.TABLE -> FileTab.VIEW_TABLE
-        ViewMode.LIST -> FileTab.VIEW_LIST
-        ViewMode.THUMBNAIL -> FileTab.VIEW_THUMBNAIL
-        ViewMode.TREE -> FileTab.VIEW_TREE
-    }
-    viewCardLayout.show(viewPanel, card)
+    viewCardLayout.show(viewPanel, viewFor(mode).card)
 
     if (mode == ViewMode.TABLE && !hasTabColumnState(currentPath.toString())) {
         applyDefaultColumnWidths(this)
@@ -88,11 +82,7 @@ fun FileTab.setViewMode(mode: ViewMode) {
         } else {
             selectEntriesByNameThenApplyMarks(selectedNames)
         }
-        when (mode) {
-            ViewMode.THUMBNAIL -> thumbnailList.requestFocusInWindow()
-            ViewMode.LIST -> list.requestFocusInWindow()
-            else -> table.requestFocusInWindow()
-        }
+        viewFor(mode).component.requestFocusInWindow()
     }
 
     if (carriedPrefix != null) {

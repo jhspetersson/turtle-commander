@@ -905,12 +905,7 @@ class FileManagerPanel(
         val selected = tabbedPane.selectedComponent
         if (selected is SearchResultsPanel) return selected.table
         val tab = getActiveTab() ?: return null
-        return when (tab.viewMode) {
-            ViewMode.TABLE -> tab.table
-            ViewMode.LIST -> tab.list
-            ViewMode.THUMBNAIL -> tab.thumbnailList
-            ViewMode.TREE -> tab.tree
-        }
+        return tab.activeView.component
     }
 
     fun hasFocusInPanel(): Boolean {

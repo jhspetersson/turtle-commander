@@ -117,6 +117,19 @@ class FileTab(
     internal val treeRootNode = DefaultMutableTreeNode()
     internal val treeModel = DefaultTreeModel(treeRootNode)
     val tree = Tree(treeModel)
+
+    private val fileViews: Map<ViewMode, FileView> by lazy {
+        mapOf(
+            ViewMode.TABLE to TableFileView(table),
+            ViewMode.LIST to ListFileView(list, VIEW_LIST),
+            ViewMode.THUMBNAIL to ListFileView(thumbnailList, VIEW_THUMBNAIL),
+            ViewMode.TREE to TreeFileView(tree),
+        )
+    }
+
+    internal fun viewFor(mode: ViewMode): FileView = fileViews.getValue(mode)
+
+    internal val activeView: FileView get() = viewFor(viewMode)
     internal val viewCardLayout = CardLayout()
     internal val viewPanel = JPanel(viewCardLayout)
     var viewMode: ViewMode = try {
@@ -232,12 +245,7 @@ class FileTab(
         // of the drive combo (which would otherwise be the first focusable descendant).
         isFocusCycleRoot = true
         focusTraversalPolicy = object : LayoutFocusTraversalPolicy() {
-            override fun getDefaultComponent(aContainer: Container?): Component = when (viewMode) {
-                ViewMode.TABLE -> table
-                ViewMode.LIST -> list
-                ViewMode.THUMBNAIL -> thumbnailList
-                ViewMode.TREE -> tree
-            }
+            override fun getDefaultComponent(aContainer: Container?): Component = activeView.component
         }
     }
 
@@ -1102,12 +1110,7 @@ class FileTab(
     }
 
     private fun focusActiveView() {
-        when (viewMode) {
-            ViewMode.TABLE -> table.requestFocusInWindow()
-            ViewMode.LIST -> list.requestFocusInWindow()
-            ViewMode.THUMBNAIL -> thumbnailList.requestFocusInWindow()
-            ViewMode.TREE -> tree.requestFocusInWindow()
-        }
+        activeView.component.requestFocusInWindow()
     }
 
     fun reSort() {
@@ -1189,32 +1192,9 @@ class FileTab(
     }
 
     internal fun moveSelection(offset: Int) {
-        when (viewMode) {
-            ViewMode.TABLE -> {
-                if (table.rowCount == 0) return
-                val next = (table.selectedRow + offset).coerceIn(0, table.rowCount - 1)
-                table.setRowSelectionInterval(next, next)
-                table.scrollRectToVisible(table.getCellRect(next, 0, true))
-            }
-            ViewMode.LIST -> {
-                if (listModel.size() == 0) return
-                val next = (list.selectedIndex + offset).coerceIn(0, listModel.size() - 1)
-                list.selectedIndex = next
-                list.ensureIndexIsVisible(next)
-            }
-            ViewMode.THUMBNAIL -> {
-                if (thumbnailListModel.size() == 0) return
-                val next = (thumbnailList.selectedIndex + offset).coerceIn(0, thumbnailListModel.size() - 1)
-                thumbnailList.selectedIndex = next
-                thumbnailList.ensureIndexIsVisible(next)
-            }
-            ViewMode.TREE -> {
-                if (tree.rowCount == 0) return
-                val next = (tree.leadSelectionRow + offset).coerceIn(0, tree.rowCount - 1)
-                tree.setSelectionRow(next)
-                tree.scrollRowToVisible(next)
-            }
-        }
+        val view = activeView
+        if (view.rowCount == 0) return
+        view.selectRow((view.selectedRow + offset).coerceIn(0, view.rowCount - 1))
     }
 
     internal fun selectFirst() = selectEdge(first = true)
@@ -1222,32 +1202,9 @@ class FileTab(
     internal fun selectLast() = selectEdge(first = false)
 
     private fun selectEdge(first: Boolean) {
-        when (viewMode) {
-            ViewMode.TABLE -> {
-                if (table.rowCount == 0) return
-                val row = if (first) 0 else table.rowCount - 1
-                table.setRowSelectionInterval(row, row)
-                table.scrollRectToVisible(table.getCellRect(row, 0, true))
-            }
-            ViewMode.LIST -> {
-                if (listModel.size() == 0) return
-                val index = if (first) 0 else listModel.size() - 1
-                list.selectedIndex = index
-                list.ensureIndexIsVisible(index)
-            }
-            ViewMode.THUMBNAIL -> {
-                if (thumbnailListModel.size() == 0) return
-                val index = if (first) 0 else thumbnailListModel.size() - 1
-                thumbnailList.selectedIndex = index
-                thumbnailList.ensureIndexIsVisible(index)
-            }
-            ViewMode.TREE -> {
-                if (tree.rowCount == 0) return
-                val row = if (first) 0 else tree.rowCount - 1
-                tree.setSelectionRow(row)
-                tree.scrollRowToVisible(row)
-            }
-        }
+        val view = activeView
+        if (view.rowCount == 0) return
+        view.selectRow(if (first) 0 else view.rowCount - 1)
     }
 
     internal var tableSpeedSearch: TableSpeedSearch? = null
@@ -1275,12 +1232,7 @@ class FileTab(
         viewPanel.add(JBScrollPane(thumbnailList), VIEW_THUMBNAIL)
         viewPanel.add(JBScrollPane(tree), VIEW_TREE)
         installSpeedSearch()
-        val initialCard = when (viewMode) {
-            ViewMode.TABLE -> VIEW_TABLE
-            ViewMode.LIST -> VIEW_LIST
-            ViewMode.THUMBNAIL -> VIEW_THUMBNAIL
-            ViewMode.TREE -> VIEW_TREE
-        }
+        val initialCard = activeView.card
         viewCardLayout.show(viewPanel, initialCard)
 
         add(viewPanel, BorderLayout.CENTER)
@@ -1623,12 +1575,7 @@ class FileTab(
             if (markedPaths.isNotEmpty()) applyMarksForCurrentView()
 
             if (requestFocus) {
-                when (viewMode) {
-                    ViewMode.TABLE -> table.requestFocusInWindow()
-                    ViewMode.LIST -> list.requestFocusInWindow()
-                    ViewMode.THUMBNAIL -> thumbnailList.requestFocusInWindow()
-                    ViewMode.TREE -> tree.requestFocusInWindow()
-                }
+                activeView.component.requestFocusInWindow()
             }
         }
     }
