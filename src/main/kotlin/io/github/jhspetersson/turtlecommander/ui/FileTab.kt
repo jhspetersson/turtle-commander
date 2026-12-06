@@ -1635,7 +1635,7 @@ class FileTab(
 
     fun refresh(requestFocus: Boolean = true) {
         invalidateFreeSpaceCache()
-        ThumbnailCache.getInstance().evictDirectory(currentPath)
+        ThumbnailCache.getInstance().directoryRefreshed(currentPath)
         ColorizationService.getInstance().invalidateChildrenOf(currentPath)
         val vfs = currentVfs
         if (vfs != null) {

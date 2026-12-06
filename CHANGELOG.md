@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Refresh keeps the thumbnails of images that have not changed instead of rebuilding them for the whole folder tree
 - Content search can be canceled or paused inside a large file, even one without line breaks
 - Extract creates the symbolic links of an rpm package that point outside it or cannot be shown, instead of dropping them or writing a text file
 - Extracting a symbolic link to a folder into a zip archive is reported instead of leaving an empty folder

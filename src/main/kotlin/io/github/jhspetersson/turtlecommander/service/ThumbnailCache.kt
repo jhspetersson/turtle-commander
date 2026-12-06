@@ -150,6 +150,10 @@ class ThumbnailCache(private val scope: CoroutineScope) {
         return true
     }
 
+    fun directoryRefreshed(directory: Path) {
+        forgetUndecodable { it.parent == directory }
+    }
+
     fun evictDirectory(directory: Path) {
         val evicted = memoryCache.removeIf { it.startsWith(directory) }
         forgetUndecodable { it.startsWith(directory) }

@@ -240,4 +240,30 @@ class ThumbnailCacheStalenessTest : BasePlatformTestCase() {
         assertFalse("oldest cache file must be pruned", Files.exists(firstCache))
         assertTrue("newest cache file must be kept", Files.exists(lastCache))
     }
+
+    fun testARefreshKeepsThumbnailsThatAreStillCurrent() {
+        val image = writeImage(tmp, "photo.png", 1)
+        val deeper = writeImage(tmp.resolve("sub"), "deep.png", 2)
+        val broken = tmp.resolve("broken.png")
+        Files.write(broken, byteArrayOf(1, 2, 3))
+        load(image)
+        load(deeper)
+        cache.requestThumbnail(broken, Files.getLastModifiedTime(broken), { true }, {})
+        pollUntil("loads to finish") { !cache.isLoading(image) && !cache.isLoading(deeper) && cache.isKnownUndecodable(broken) }
+        val icon = cache.getCachedThumbnail(image)
+        val cachePath = cache.getCachePath(image, ThumbnailSize.SMALL.cacheSize)!!
+        pollUntil("cache file") { Files.exists(cachePath) }
+
+        cache.directoryRefreshed(tmp)
+        repeat(10) {
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+            Thread.sleep(20)
+        }
+
+        assertSame(icon, cache.getCachedThumbnail(image))
+        assertNotNull(cache.getCachedThumbnail(deeper))
+        assertTrue(Files.exists(cachePath))
+        assertFalse(cache.isKnownUndecodable(broken))
+        assertFalse(cache.requestThumbnail(image, Files.getLastModifiedTime(image), { true }, {}))
+    }
 }
