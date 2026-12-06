@@ -221,6 +221,32 @@ fun readFileNlink(path: Path): Int? {
     }
 }
 
+class UnixEntryAttributes(
+    val owner: String,
+    val group: String,
+    val permissions: String,
+    val inode: Long?,
+    val nlink: Int?,
+)
+
+fun readUnixEntryAttributes(path: Path): UnixEntryAttributes? = try {
+    val read = Files.readAttributes(path, "unix:mode,owner,group,ino,nlink")
+    val mode = read["mode"] as? Int
+    if (mode == null) {
+        null
+    } else {
+        UnixEntryAttributes(
+            owner = (read["owner"] as? java.security.Principal)?.name.orEmpty(),
+            group = (read["group"] as? java.security.Principal)?.name.orEmpty(),
+            permissions = formatPosixMode(mode),
+            inode = read["ino"] as? Long,
+            nlink = read["nlink"] as? Int,
+        )
+    }
+} catch (_: Exception) {
+    null
+}
+
 fun readFileGroup(path: Path): String {
     return try {
         val posixView = Files.getFileAttributeView(path, PosixFileAttributeView::class.java)

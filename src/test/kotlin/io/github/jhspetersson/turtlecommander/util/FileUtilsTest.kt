@@ -360,4 +360,27 @@ class FileUtilsTest {
         assertEquals("report.pdf", wrapAsSubstringGlobIfPlain("report.pdf"))
         assertEquals(".gitignore", wrapAsSubstringGlobIfPlain(".gitignore"))
     }
+
+    @Test
+    fun `unix attributes of an entry are read in one call`() {
+        org.junit.Assume.assumeTrue(java.io.File.separatorChar == '/')
+        val file = Files.writeString(root.resolve("tool.sh"), "x")
+        Files.setPosixFilePermissions(file, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-x---"))
+
+        val read = io.github.jhspetersson.turtlecommander.util.readUnixEntryAttributes(file)!!
+
+        assertEquals("rwxr-x---", read.permissions)
+        assertEquals(Files.getOwner(file).name, read.owner)
+        assertEquals(readFileGroup(file), read.group)
+        assertEquals(readFileInode(file), read.inode)
+        assertEquals(readFileNlink(file), read.nlink)
+    }
+
+    @Test
+    fun `unix attributes are absent where the file system has none`() {
+        org.junit.Assume.assumeTrue(java.io.File.separatorChar != '/')
+        val file = Files.writeString(root.resolve("tool.cmd"), "x")
+
+        assertEquals(null, io.github.jhspetersson.turtlecommander.util.readUnixEntryAttributes(file))
+    }
 }

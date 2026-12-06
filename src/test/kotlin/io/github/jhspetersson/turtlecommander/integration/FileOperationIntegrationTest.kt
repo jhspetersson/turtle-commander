@@ -1250,4 +1250,28 @@ class FileOperationIntegrationTest : BasePlatformTestCase() {
             assertFalse("Source file should be removed after move", Files.exists(source))
         }
     }
+
+    fun testACachedListingComesBackInTheSameOrderForBothSortSettings() = runBlocking {
+        Files.createDirectory(tempDir.resolve("Zeta"))
+        Files.createDirectory(tempDir.resolve("alpha"))
+        Files.writeString(tempDir.resolve("beta.txt"), "x")
+        Files.writeString(tempDir.resolve("Apple.txt"), "x")
+        val state = io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings.getInstance().state
+        val before = state.sortWithDirectories
+        try {
+            state.sortWithDirectories = false
+            val fresh = fileOps.listFiles(tempDir, forceRefresh = true).filter { !it.isParentLink }.map { it.name }
+            val cached = fileOps.listFiles(tempDir).filter { !it.isParentLink }.map { it.name }
+            state.sortWithDirectories = true
+            val together = fileOps.listFiles(tempDir).filter { !it.isParentLink }.map { it.name }
+            val togetherAgain = fileOps.listFiles(tempDir).filter { !it.isParentLink }.map { it.name }
+
+            assertEquals(listOf("alpha", "Zeta", "Apple.txt", "beta.txt"), fresh)
+            assertEquals(fresh, cached)
+            assertEquals(listOf("alpha", "Apple.txt", "beta.txt", "Zeta"), together)
+            assertEquals(together, togetherAgain)
+        } finally {
+            state.sortWithDirectories = before
+        }
+    }
 }

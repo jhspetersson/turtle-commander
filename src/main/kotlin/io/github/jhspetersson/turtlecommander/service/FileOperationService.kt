@@ -82,7 +82,9 @@ class FileOperationService(
         // cache on external modifications (other process, shell, IDE). Nullable because
         // some filesystems or paths (e.g. unreadable system dirs) may refuse the stat.
         val dirMtime: FileTime?,
-    )
+    ) {
+        val sortedTogether: List<FileEntry> by lazy { (dirs + files).sortedBy { it.name.lowercase() } }
+    }
 
     private val listingCache = object : LinkedHashMap<Path, CachedListing>(CACHE_MAX_SIZE, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Path, CachedListing>): Boolean =
@@ -118,7 +120,7 @@ class FileOperationService(
 
         val cached = if (!forceRefresh) getCachedListing(directory) else null
         if (cached != null) {
-            appendSortedEntries(result, cached.dirs, cached.files)
+            appendSortedEntries(result, cached)
             return@withContext result
         }
 
@@ -146,8 +148,9 @@ class FileOperationService(
             }
         }
 
-        putCachedListing(directory, dirs.toList(), files.toList(), mtime, epoch)
-        appendSortedEntries(result, dirs, files)
+        val listing = CachedListing(dirs.sortedBy { it.name.lowercase() }, files.sortedBy { it.name.lowercase() }, clock(), mtime)
+        putCachedListing(directory, listing, epoch)
+        appendSortedEntries(result, listing)
 
         result
     }
@@ -196,7 +199,9 @@ class FileOperationService(
         val permissions: Boolean,
         val inode: Boolean,
         val links: Boolean,
-    )
+    ) {
+        val anyUnixAttribute: Boolean get() = owner || group || permissions || inode || links
+    }
 
     suspend fun readFileEntry(path: Path): FileEntry? = withContext(Dispatchers.IO) {
         buildFileEntry(path, entryReadNeeds())
@@ -272,14 +277,15 @@ class FileOperationService(
                 }
             }
             val namedPipe = !isWindows && !isLink && attrs.isOther && isNamedPipe(entry)
-            val owner = if (needs.owner) readOwner(entry) else ""
-            val group = if (needs.group) readGroup(entry) else ""
-            val inode = if (needs.inode) readInode(entry) else null
-            val nlink = if (needs.links) readNlink(entry) else null
+            val unix = if (!isWindows && needs.anyUnixAttribute) readUnixEntryAttributes(entry) else null
+            val owner = if (needs.owner) unix?.owner ?: readOwner(entry) else ""
+            val group = if (needs.group) unix?.group ?: readGroup(entry) else ""
+            val inode = if (needs.inode) unix?.inode ?: readInode(entry) else null
+            val nlink = if (needs.links) unix?.nlink ?: readNlink(entry) else null
             val permissions = when {
                 !needs.permissions -> ""
                 isWindows && attrs is DosFileAttributes -> dosAttrsToString(attrs)
-                else -> readPermissions(entry)
+                else -> unix?.permissions ?: readPermissions(entry)
             }
             FileEntry(
                 name = entry.name,
@@ -304,20 +310,12 @@ class FileOperationService(
         }
     }
 
-    private fun appendSortedEntries(
-        result: MutableList<FileEntry>,
-        dirs: List<FileEntry>,
-        files: List<FileEntry>,
-    ) {
-        val sortWithDirs = TurtleCommanderSettings.getInstance().state.sortWithDirectories
-        if (sortWithDirs) {
-            val all = (dirs + files).sortedBy { it.name.lowercase() }
-            result.addAll(all)
+    private fun appendSortedEntries(result: MutableList<FileEntry>, listing: CachedListing) {
+        if (TurtleCommanderSettings.getInstance().state.sortWithDirectories) {
+            result.addAll(listing.sortedTogether)
         } else {
-            val sortedDirs = dirs.sortedBy { it.name.lowercase() }
-            val sortedFiles = files.sortedBy { it.name.lowercase() }
-            result.addAll(sortedDirs)
-            result.addAll(sortedFiles)
+            result.addAll(listing.dirs)
+            result.addAll(listing.files)
         }
     }
 
@@ -345,14 +343,12 @@ class FileOperationService(
 
     private fun putCachedListing(
         directory: Path,
-        dirs: List<FileEntry>,
-        files: List<FileEntry>,
-        dirMtime: FileTime?,
+        listing: CachedListing,
         epoch: Long,
     ) {
         synchronized(listingCache) {
             if (epoch != listingEpoch) return
-            listingCache[directory] = CachedListing(dirs, files, clock(), dirMtime)
+            listingCache[directory] = listing
         }
     }
 
