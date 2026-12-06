@@ -18,6 +18,7 @@ import io.github.jhspetersson.turtlecommander.ui.enterVfs
 import io.github.jhspetersson.turtlecommander.ui.exitVfs
 import io.github.jhspetersson.turtlecommander.ui.performRename
 import io.github.jhspetersson.turtlecommander.ui.runTransfer
+import io.github.jhspetersson.turtlecommander.vfs.VfsWriteLocks
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
@@ -156,6 +157,13 @@ class ZipReopenStalePathsIntegrationTest : BasePlatformTestCase() {
         )
     }
 
+    private fun closeArchives(vararg tabs: FileTab) {
+        val locks = tabs.mapNotNull { tab -> tab.vfsStack.firstOrNull()?.let { VfsWriteLocks.of(it.vfs) } }
+        tabs.forEach { it.closeVfsStackAsync() }
+        waitFor("tabs left the archive") { tabs.none { it.isInsideArchive } }
+        waitFor("archive saves finished") { locks.none { it.isLocked } }
+    }
+
     fun testCutAndPasteInsideAZipSettlesTheCutBuffer() {
         val from = openInOuter(leftPanel, "d1", "x.txt")
         val cut = listOf(entryNamed(from, "x.txt"))
@@ -165,9 +173,10 @@ class ZipReopenStalePathsIntegrationTest : BasePlatformTestCase() {
 
         transfer(to, cut.map { it.path }, move = true) { pruneMovedEntriesFromCutBuffer(cut) }
 
-        waitFor("the file moved inside the zip") { outerFilesOnDisk()?.contains("d2/x.txt") == true }
+        waitFor("the moved file is listed") { "x.txt" in tableNames(to) }
         waitFor("the cut buffer is empty") { FileCopyBuffer.entries.isEmpty() }
-        assertFalse(outerFilesOnDisk()!!.contains("d1/x.txt"))
+        closeArchives(from, to)
+        assertEquals(setOf("d2/x.txt", "d2/keep.txt", "a.txt", "inner.zip"), outerFilesOnDisk())
     }
 
     fun testAZipEntryCopiedOnceCanBePastedAgainAfterTheZipWasSaved() {
@@ -175,12 +184,14 @@ class ZipReopenStalePathsIntegrationTest : BasePlatformTestCase() {
         val copied = listOf(entryNamed(from, "x.txt").path)
         val first = openInOuter(leftPanel, "d2", "keep.txt")
         transfer(first, copied, move = false)
-        waitFor("first paste saved") { outerFilesOnDisk()?.contains("d2/x.txt") == true }
+        waitFor("first paste listed") { "x.txt" in tableNames(first) }
         val second = openInOuter(rightPanel, "", "a.txt")
 
         transfer(second, copied, move = false)
 
-        waitFor("second paste saved") { outerFilesOnDisk()?.contains("x.txt") == true }
+        waitFor("second paste listed") { "x.txt" in tableNames(second) }
+        closeArchives(from, first, second)
+        assertEquals(setOf("d1/x.txt", "d2/x.txt", "d2/keep.txt", "x.txt", "a.txt", "inner.zip"), outerFilesOnDisk())
     }
 
     fun testMovingFromAZipIntoAnArchiveNestedInItRemovesTheSource() {
@@ -189,9 +200,12 @@ class ZipReopenStalePathsIntegrationTest : BasePlatformTestCase() {
 
         transfer(inner, listOf(entryNamed(outer, "a.txt").path), move = true)
 
-        waitFor("the nested archive holds the file") { innerFilesOnDisk() == setOf("old.txt", "a.txt") }
-        waitFor("the outer zip no longer holds it") { outerFilesOnDisk()?.contains("a.txt") == false }
+        waitFor("the nested archive lists the file") { "a.txt" in tableNames(inner) }
+        waitFor("the outer zip no longer lists it") { "a.txt" !in tableNames(outer) }
+        closeArchives(outer, inner)
         assertEquals(emptyList<String>(), notifications().map { it.content })
+        assertEquals(setOf("old.txt", "a.txt"), innerFilesOnDisk())
+        assertEquals(setOf("d1/x.txt", "d2/keep.txt", "inner.zip"), outerFilesOnDisk())
     }
 
     fun testANestedArchiveIsStillSavedAfterItsOuterZipWasReopened() {
@@ -203,6 +217,8 @@ class ZipReopenStalePathsIntegrationTest : BasePlatformTestCase() {
         tab.exitVfs()
 
         waitFor("tab back in outer.zip") { tab.vfsStack.size == 1 && "inner.zip" in tableNames(tab) }
-        waitFor("outer.zip holds the renamed entry") { innerFilesOnDisk() == setOf("new.txt") }
+        closeArchives(tab)
+        assertEquals(emptyList<String>(), notifications().map { it.content })
+        assertEquals(setOf("new.txt"), innerFilesOnDisk())
     }
 }
