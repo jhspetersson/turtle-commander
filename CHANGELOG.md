@@ -13,15 +13,15 @@
 - Partly styled command-bar buttons keep the rest of their own font
 - Multi-rename handles very long file names
 - Split by number of parts writes exactly that many parts
-- Two tabs inside the same archive nested more than one level deep now pick up each other's saved changes
-- Refresh keeps the thumbnails of images that have not changed instead of rebuilding them for the whole folder tree
-- Content search can be canceled or paused inside a large file, even one without line breaks
-- Extract creates the symbolic links of an rpm package that point outside it or cannot be shown, instead of dropping them or writing a text file
-- Extracting a symbolic link to a folder into a zip archive is reported instead of leaving an empty folder
-- Extract keeps hard links in tar and cpio archives as one file, and gives folders the time recorded in the archive
-- Search treats a symbolic link to a folder as a folder, like the file panel
-- Combine refuses a set with a missing part instead of joining only the parts before the gap
-- A symbolic link to a folder that is copied before the folder stays a folder link on Windows
+- Two tabs inside a deeply nested archive pick up each other's changes
+- Refresh keeps unchanged thumbnails
+- Content search can be canceled or paused inside a large file
+- Extract creates the symbolic links of an rpm package instead of dropping them
+- Extracting a folder link into a zip archive is reported
+- Extract keeps tar and cpio hard links and folder times
+- Search treats a link to a folder as a folder
+- Combine refuses a set with a missing part
+- A folder link copied before its folder stays a folder link on Windows
 
 ## [0.7.133] - 2026-12-05
 
