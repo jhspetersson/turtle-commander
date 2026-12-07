@@ -255,7 +255,7 @@ class PakVirtualFileSystemTest {
         val thrown = runCatching { pakVfs.flush() }.exceptionOrNull()
 
         assertNotNull("a materialisation failure must abort the repack", thrown)
-        assertTrue("message must name the entry: ${thrown!!.message}", thrown.message!!.contains("keep.txt"))
+        assertTrue("message must say why: ${thrown!!.message}", thrown.message!!.contains("changed by another program"))
         assertArrayEquals("the archive must not be rewritten", truncated, Files.readAllBytes(pakPath))
         assertTrue("the stub must survive the failed repack", Files.exists(pakVfs.getPath("/keep.txt")))
         assertEquals("a longer replacement", Files.readString(pakVfs.getPath("/edit.txt")))

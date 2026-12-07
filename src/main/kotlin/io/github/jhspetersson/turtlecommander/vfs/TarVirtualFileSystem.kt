@@ -243,6 +243,7 @@ class TarVirtualFileSystem(
         val byOrdinal = pendingOrdinals(listOf(path))
         if (byOrdinal.isEmpty()) return
         try {
+            requireArchiveAsOpened()
             dropVanished(streamPending(byOrdinal) { pending, tar -> materializeFromCurrentEntry(pending, tar) })
         } catch (e: Exception) {
             thisLogger().warn("Failed to materialize tar entry ${path.normalize()}: ${e.message}")
@@ -267,6 +268,7 @@ class TarVirtualFileSystem(
         val byOrdinal = pendingOrdinals(paths)
         if (byOrdinal.isEmpty()) return
         try {
+            requireArchiveAsOpened()
             val unreached = streamPending(byOrdinal, isCancelled) { path, tar ->
                 try {
                     materializeFromCurrentEntry(path, tar, isCancelled)
@@ -414,6 +416,7 @@ class TarVirtualFileSystem(
         if (byOrdinal.isEmpty()) return
         var current: Path? = null
         val unreached = try {
+            requireArchiveAsOpened()
             streamPending(byOrdinal) { path, tar ->
                 current = path
                 materializeFromCurrentEntry(path, tar)

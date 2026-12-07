@@ -137,6 +137,7 @@ class PakVirtualFileSystem(
         val normalized = path.normalize()
         val pending = pendingEntries[normalized] ?: return
         try {
+            requireArchiveAsOpened()
             RandomAccessFile(archivePath.toFile(), "r").use { raf ->
                 materializeFromRaf(normalized, pending, raf)
             }
@@ -205,6 +206,7 @@ class PakVirtualFileSystem(
     @Synchronized
     private fun materializeAllForRepack() {
         if (pendingEntries.isEmpty()) return
+        requireArchiveAsOpened()
         RandomAccessFile(archivePath.toFile(), "r").use { raf ->
             for ((path, pending) in pendingEntries.entries.toList()) {
                 try {

@@ -779,6 +779,7 @@ abstract class AbstractTempDirVirtualFileSystem(
         TempRootLocks.claim(dir)
         unextractable.clear()
         archiveNotWritable = !archiveCanBeRewritten()
+        extracting = true
         try {
             extract(dir)
             if (extractWasCancelled()) throw VfsOpenCancelledException(archivePath)
@@ -787,6 +788,8 @@ abstract class AbstractTempDirVirtualFileSystem(
         } catch (e: Throwable) {
             TempRootLocks.discard(dir)
             throw e
+        } finally {
+            extracting = false
         }
         cleanArchiveSignature = signature
         // Register only after the temp dir is fully populated (or stub-populated) so
@@ -850,6 +853,13 @@ abstract class AbstractTempDirVirtualFileSystem(
     private fun archiveSignature(): Pair<Long, FileTime>? = runCatching {
         Files.size(archivePath) to Files.getLastModifiedTime(archivePath)
     }.getOrNull()
+
+    private var extracting = false
+
+    protected fun requireArchiveAsOpened() {
+        if (extracting || archiveSignature() == cleanArchiveSignature) return
+        throw IOException("${archivePath.fileName} was changed by another program since it was opened; reopen it to read its entries")
+    }
 
     override val root: Path get() = tempDir
 

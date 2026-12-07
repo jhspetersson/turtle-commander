@@ -818,9 +818,9 @@ class TarVirtualFileSystemTest {
         }.exceptionOrNull()
 
         assertNotNull("an entry missing from the archive must abort the repack", thrown)
-        assertTrue("message must name the entry: ${thrown!!.message}", thrown.message!!.contains("renamed.txt"))
+        assertTrue("message must say why: ${thrown!!.message}", thrown.message!!.contains("changed by another program"))
         assertArrayEquals("the archive must not be rewritten", truncated, Files.readAllBytes(tarPath))
-        assertEquals("Hello from tar", Files.readString(vfs.root.resolve("mydir/hello.txt")))
+        assertTrue("nothing may be read by position from the changed archive", Files.readAllBytes(vfs.root.resolve("mydir/hello.txt")).all { it == 0.toByte() })
         assertTrue(Files.exists(vfs.root.resolve("renamed.txt")))
     }
 
