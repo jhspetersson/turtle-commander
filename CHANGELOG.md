@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- A 7z archive with repeated or case-colliding names keeps the first one and opens read-only
 - Files moved out of a tar that cannot be read are no longer delivered as zeros
 - Tar and PAK entries are no longer read from an archive that another program changed
 - A tar member stored more than once shows its newest content

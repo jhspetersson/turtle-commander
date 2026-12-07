@@ -8,6 +8,7 @@ import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
@@ -86,6 +87,11 @@ class SevenZipVirtualFileSystem(
                 progress.onEntry(0, 0, entry.name)
                 val entryPath = resolveEntryPath(dir, entry.name)
                 if (entryPath == null) {
+                    entry = sevenZ.nextEntry
+                    continue
+                }
+                if (!entry.isDirectory && Files.exists(entryPath, LinkOption.NOFOLLOW_LINKS)) {
+                    reportUnextractable(entry.name, IOException("the archive has more than one entry with this name"))
                     entry = sevenZ.nextEntry
                     continue
                 }
