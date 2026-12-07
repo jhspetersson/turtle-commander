@@ -163,6 +163,10 @@ class TarVirtualFileSystem(
                             }
                         } else {
                             Files.createDirectories(entryPath.parent)
+                            if (pendingEntries.remove(entryPath.normalize()) != null) {
+                                reportUnextractable(entry.name, IOException("the archive has more than one entry with this name"))
+                                Files.delete(entryPath)
+                            }
                             createSparseStub(entryPath, if (entry.isSparse) entry.realSize else entry.size)
                             setEntryMtime(entryPath, entry)
                             pendingEntries[entryPath.normalize()] = PendingEntry(

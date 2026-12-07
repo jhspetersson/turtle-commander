@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- A tar member stored more than once shows its newest content
 - Two files of the same name in one copy or move no longer replace each other
 - Overwriting keeps the old file or archive entry when the new one cannot be read
 
