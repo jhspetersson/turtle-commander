@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.7.135] - 2026-12-08
+
 ### Added
 
 - Quick view (Ctrl+Q) previews the entry under the cursor in the other panel
