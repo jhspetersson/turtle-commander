@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- Two files of the same name in one copy or move no longer replace each other
 - Overwriting keeps the old file or archive entry when the new one cannot be read
 
 ## [0.7.134] - 2026-12-07

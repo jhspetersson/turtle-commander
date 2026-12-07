@@ -492,13 +492,16 @@ class FileOperationService(
         OpenVfsRegistry.materializeIfNeeded(source)
         // For a symlink, copy the link node itself rather than following it to its target —
         // avoids duplicating the target's content (and cyclic-link loops).
+        holder.batch.refuseTakenTarget(source, target)
         if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             copyPreservingAttributes(source, target, replaceExisting = false, nofollow = nofollow)
+            holder.batch.wrote(target)
             return TargetAction.OVERWRITE
         }
         return when (val action = resolveOverwriteAction(source, target, holder, onOverwriteConfirm)) {
             TargetAction.OVERWRITE -> {
                 copyPreservingAttributes(source, target, replaceExisting = true, nofollow = nofollow)
+                holder.batch.wrote(target)
                 action
             }
             TargetAction.SKIP, TargetAction.CANCEL -> action
@@ -645,8 +648,10 @@ class FileOperationService(
         onOverwriteConfirm: suspend (Path) -> OverwriteResponse,
         kept: KeptSources? = null,
     ): TargetAction {
+        holder.batch.refuseTakenTarget(source, target)
         if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             if (kept != null) copyKeepingSource(source, target, replaceExisting = false, kept) else crossFileSystemMove(source, target)
+            holder.batch.wrote(target)
             return TargetAction.OVERWRITE
         }
         return when (val action = resolveOverwriteAction(source, target, holder, onOverwriteConfirm)) {
@@ -656,6 +661,7 @@ class FileOperationService(
                 } else {
                     crossFileSystemMove(source, target, StandardCopyOption.REPLACE_EXISTING)
                 }
+                holder.batch.wrote(target)
                 action
             }
             TargetAction.SKIP, TargetAction.CANCEL -> action
@@ -698,6 +704,7 @@ class FileOperationService(
         var leftBehind = false
 
         if (kept == null && renameDirectoryInPlace(source, target)) {
+            holder.batch.wroteTree(target)
             movedCount++
             onProgress(movedCount, source.name)
             return MoveDirResult(movedCount, cancelled = false, leftBehind = false)
