@@ -1148,6 +1148,7 @@ class FileOperationService(
         if (source.fileSystem != local || target.fileSystem != local) return false
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) return false
         return try {
+            OpenVfsRegistry.materializeTreeIfNeeded(source)
             Files.move(source, target, StandardCopyOption.ATOMIC_MOVE)
             OpenVfsRegistry.markModified(target)
             true

@@ -203,7 +203,7 @@ class TarVirtualFileSystem(
 
     private fun createHardLinks(into: Path, links: List<PendingHardLink>) {
         if (links.isEmpty()) return
-        materializeAll(links.map { it.target })
+        fillPending(links.map { it.target }) { false }
         for (link in links) {
             try {
                 if (pendingEntries.containsKey(link.target.normalize())) {
@@ -260,13 +260,20 @@ class TarVirtualFileSystem(
     override val prefersBulkMaterialization: Boolean get() = true
 
     @Synchronized
-    override fun materializeAll(paths: Collection<Path>) = materializeAllUnlessCancelled(paths) { false }
+    override fun materializeAll(paths: Collection<Path>) {
+        fillPending(paths) { false }?.let { throw it }
+    }
 
     @Synchronized
     override fun materializeAllUnlessCancelled(paths: Collection<Path>, isCancelled: () -> Boolean) {
-        if (isCancelled()) return
+        fillPending(paths, isCancelled)
+    }
+
+    private fun fillPending(paths: Collection<Path>, isCancelled: () -> Boolean): IOException? {
+        if (isCancelled()) return null
         val byOrdinal = pendingOrdinals(paths)
-        if (byOrdinal.isEmpty()) return
+        if (byOrdinal.isEmpty()) return null
+        var failure: IOException? = null
         try {
             requireArchiveAsOpened()
             val unreached = streamPending(byOrdinal, isCancelled) { path, tar ->
@@ -274,12 +281,21 @@ class TarVirtualFileSystem(
                     materializeFromCurrentEntry(path, tar, isCancelled)
                 } catch (e: Exception) {
                     thisLogger().warn("Failed to materialize tar entry $path: ${e.message}")
+                    if (failure == null) failure = IOException(readFailure(path, e), e)
                 }
             }
             if (!isCancelled()) dropVanished(unreached)
         } catch (e: Exception) {
             thisLogger().warn("Bulk tar materialisation failed for $archivePath: ${e.message}")
+            if (failure == null) failure = IOException(readFailure(null, e), e)
         }
+        return failure
+    }
+
+    private fun readFailure(entry: Path?, cause: Exception): String {
+        val detail = cause.message ?: cause.javaClass.simpleName
+        val what = if (entry == null) "${archivePath.fileName}" else "'${normalizeRelativeName(tempDir, entry)}' in ${archivePath.fileName}"
+        return "Cannot read $what: $detail"
     }
 
     private fun pendingOrdinals(paths: Collection<Path>): MutableMap<Int, Path> {

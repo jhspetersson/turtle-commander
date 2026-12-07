@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- Files moved out of a tar that cannot be read are no longer delivered as zeros
 - Tar and PAK entries are no longer read from an archive that another program changed
 - A tar member stored more than once shows its newest content
 - Two files of the same name in one copy or move no longer replace each other
