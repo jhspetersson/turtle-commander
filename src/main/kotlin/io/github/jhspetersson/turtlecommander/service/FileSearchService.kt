@@ -1,12 +1,14 @@
 package io.github.jhspetersson.turtlecommander.service
 import java.util.concurrent.locks.LockSupport
-import com.intellij.openapi.fileTypes.FileTypeManager
-import com.intellij.openapi.fileTypes.UnknownFileType
 import com.intellij.openapi.util.SystemInfo
 import io.github.jhspetersson.turtlecommander.util.PermissionFlag
 import io.github.jhspetersson.turtlecommander.util.descendUnlessCycle
 import io.github.jhspetersson.turtlecommander.util.isNamedPipe
 import io.github.jhspetersson.turtlecommander.util.isPipeOrDevice
+import io.github.jhspetersson.turtlecommander.util.TEXT_SNIFF_BYTES
+import io.github.jhspetersson.turtlecommander.util.isBinaryFileName
+import io.github.jhspetersson.turtlecommander.util.sniffTextCharset
+import io.github.jhspetersson.turtlecommander.util.textFallbackCharset
 import io.github.jhspetersson.turtlecommander.util.readFileGroup
 import io.github.jhspetersson.turtlecommander.util.readFileOwner
 import io.github.jhspetersson.turtlecommander.util.readFilePermissionFlags
@@ -28,7 +30,6 @@ import io.github.jhspetersson.turtlecommander.vfs.OpenVfsRegistry
 
 import java.io.IOException
 import java.io.InputStreamReader
-import java.nio.charset.Charset
 import java.nio.charset.MalformedInputException
 import java.nio.file.FileVisitResult
 import java.nio.file.FileVisitor
@@ -258,11 +259,7 @@ open class FileSearchService(
     // inferring it from a UTF-8 decode failure (which both over-skips valid non-UTF-8 text
     // and needlessly scans UTF-8-clean binaries). Guarded so headless callers without the
     // platform application fall back to the decode-based heuristic in matchesContent.
-    private fun isBinaryByName(path: Path): Boolean = runCatching {
-        val name = path.fileName?.toString() ?: return@runCatching false
-        val type = FileTypeManager.getInstance().getFileTypeByFileName(name)
-        type.isBinary && type !== UnknownFileType.INSTANCE
-    }.getOrDefault(false)
+    private fun isBinaryByName(path: Path): Boolean = path.fileName?.toString()?.let { isBinaryFileName(it) } == true
 
     private fun matchesContent(path: Path, pattern: String, caseSensitive: Boolean, isCancelled: () -> Boolean): Boolean {
         // Stream the bytes from the source VFS if [path] points at a lazy-VFS stub;
@@ -271,11 +268,12 @@ open class FileSearchService(
         OpenVfsRegistry.materializeIfNeeded(path)
         if (isBinaryByName(path) || isPipeOrDevice(path)) return false
         return try {
-            val charset = sniffTextCharset(path) ?: return false
+            val head = Files.newInputStream(path).use { it.readNBytes(TEXT_SNIFF_BYTES) }
+            val charset = sniffTextCharset(head) ?: return false
             try {
                 Files.newBufferedReader(path, charset).use { anyLineContains(it, pattern, caseSensitive, isCancelled) }
             } catch (_: MalformedInputException) {
-                InputStreamReader(Files.newInputStream(path), fallbackCharset).buffered().use {
+                InputStreamReader(Files.newInputStream(path), textFallbackCharset).buffered().use {
                     anyLineContains(it, pattern, caseSensitive, isCancelled)
                 }
             }
@@ -299,16 +297,6 @@ open class FileSearchService(
         }
     }
 
-    private fun sniffTextCharset(path: Path): Charset? {
-        val head = Files.newInputStream(path).use { it.readNBytes(SNIFF_BYTES) }
-        if (head.size >= 2) {
-            val first = head[0].toInt() and 0xFF
-            val second = head[1].toInt() and 0xFF
-            if ((first == 0xFE && second == 0xFF) || (first == 0xFF && second == 0xFE)) return Charsets.UTF_16
-        }
-        return if (head.any { it == 0.toByte() }) null else Charsets.UTF_8
-    }
-
     private fun readPermissions(path: Path): String = readFilePermissions(path, isWindows)
 
     private fun matchesPermissions(fileFlags: Set<PermissionFlag>, filter: PermissionsFilter): Boolean {
@@ -328,12 +316,6 @@ open class FileSearchService(
 
     private companion object {
         const val SCAN_CHARS = 64 * 1024
-        const val SNIFF_BYTES = 8192
-
-        val fallbackCharset: Charset = runCatching { Charset.forName(System.getProperty("native.encoding")) }
-            .getOrNull()
-            ?.takeIf { it != Charsets.UTF_8 }
-            ?: Charsets.ISO_8859_1
     }
 }
 

@@ -66,7 +66,7 @@ class FileManagerStateService(
     fun noteFocusOwner(component: Component?) {
         if (component == null) return
         listOfNotNull(leftPanel, rightPanel)
-            .firstOrNull { SwingUtilities.isDescendingFrom(component, it) }
+            .firstOrNull { !it.isQuickViewShown && SwingUtilities.isDescendingFrom(component, it) }
             ?.let { lastActivePanel = it }
     }
 
@@ -207,6 +207,7 @@ class FileManagerStateService(
     fun getActivePanel(): FileManagerPanel? {
         val left = leftPanel ?: return null
         val right = rightPanel ?: return null
+        quickViewHost()?.otherPanel?.let { return it }
         return when {
             left.hasFocusInPanel() -> left
             right.hasFocusInPanel() -> right
@@ -292,11 +293,35 @@ class FileManagerStateService(
     }
 
     internal fun retargetCommandInput(bar: CommandInputBar) {
+        if (quickViewHost() != null) return
         bar.switchTargetPanel()
         if (isSinglePanelLayout()) swapSinglePanelCallback?.invoke()
     }
 
+    fun quickViewHost(): FileManagerPanel? = listOfNotNull(leftPanel, rightPanel).firstOrNull { it.isQuickViewShown }
+
+    fun canToggleQuickView(): Boolean = quickViewHost() != null || (!isSinglePanelLayout() && getActivePanel()?.otherPanel != null)
+
+    fun toggleQuickView() {
+        val host = quickViewHost()
+        if (host != null) {
+            host.hideQuickView()
+            host.otherPanel?.focusActiveTab()
+            return
+        }
+        if (isSinglePanelLayout()) return
+        getActivePanel()?.otherPanel?.showQuickView()
+    }
+
+    fun closeQuickView() {
+        quickViewHost()?.hideQuickView()
+    }
+
     fun switchToOtherPanel() {
+        quickViewHost()?.otherPanel?.let {
+            it.focusActiveTab()
+            return
+        }
         commandInputBar?.let {
             if (it.hasFieldFocus()) {
                 retargetCommandInput(it)

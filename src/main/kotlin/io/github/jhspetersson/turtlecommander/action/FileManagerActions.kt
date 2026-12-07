@@ -199,6 +199,17 @@ class QuickFilterAction : FileManagerAction() {
     }
 }
 
+class ToggleQuickViewAction : EdtAction() {
+    override fun update(e: AnActionEvent) {
+        val stateService = e.project?.service<FileManagerStateService>()
+        e.presentation.isEnabled = isToolWindowActive(e) && stateService?.canToggleQuickView() == true
+    }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        e.project?.service<FileManagerStateService>()?.toggleQuickView()
+    }
+}
+
 class ShowContextMenuAction : FileManagerAction() {
     override fun actionPerformed(e: AnActionEvent) {
         findActiveTab(e)?.showContextMenu()

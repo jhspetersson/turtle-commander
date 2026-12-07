@@ -11,6 +11,7 @@ A dual-panel file manager integrated into IntelliJ-based IDEs, inspired by class
 - File operations: view (F3), open (F4), copy (F5), move (F6), delete (F8), rename (Shift-F6), create directory (F7), create file (Shift+F4)
 - File search, Multi-Rename tool, compare files (with the standard diff tool), split and combine large files
 - Quick filter (Ctrl-S) for the directory list
+- Quick view (Ctrl-Q): preview the file under the cursor in the other panel
 - Browse and modify archive contents (**A LOT** of archive file types supported), edit files inside archives, and even inside nested archives, extract files, create `.zip` and `.tar.gz` archives
 - Update created/modified/accessed timestamps of files and directories
 - Select files with space and insert

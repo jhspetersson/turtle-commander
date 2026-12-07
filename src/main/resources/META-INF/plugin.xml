@@ -262,6 +262,12 @@
                     description="Filter files in the current directory">
                 <keyboard-shortcut first-keystroke="ctrl S" keymap="$default"/>
             </action>
+            <action id="TurtleCommander.QuickView"
+                    class="io.github.jhspetersson.turtlecommander.action.ToggleQuickViewAction"
+                    text="Quick View"
+                    description="Preview the file under the cursor in the other panel">
+                <keyboard-shortcut first-keystroke="ctrl Q" keymap="$default"/>
+            </action>
             <action id="TurtleCommander.Refresh"
                     class="io.github.jhspetersson.turtlecommander.action.RefreshAction"
                     text="Refresh"

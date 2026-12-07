@@ -80,6 +80,7 @@ class FileManagerToolWindowFactory : ToolWindowFactory, DumbAware {
         fun applyLayout() {
             // Persist the user's current drag position before we rebuild the splitter.
             currentSplitter?.let { savedState.splitProportion = it.proportion }
+            if (currentLayout() == PanelLayout.SINGLE) stateService.closeQuickView()
             layoutHost.removeAll()
             currentSplitter = null
             appliedLayout = currentLayout()
@@ -279,6 +280,7 @@ class FileManagerToolWindowFactory : ToolWindowFactory, DumbAware {
             "TurtleCommander.NewTab",
             "TurtleCommander.ShowContextMenu",
             "TurtleCommander.SearchFiles",
+            "TurtleCommander.QuickView",
             "TurtleCommander.Quit",
             "TurtleCommander.ContextCopy",
             "TurtleCommander.ContextCut",
@@ -367,6 +369,7 @@ class FileManagerToolWindowFactory : ToolWindowFactory, DumbAware {
             Triple("TurtleCommander.OpenInApp", "Open") { activePanel().getActiveTab()?.openSelectedInAssociatedApp() },
             Triple("TurtleCommander.Refresh", "Refresh") { activePanel().getActiveTab()?.refresh() },
             Triple("TurtleCommander.QuickFilter", "Filter") { activePanel().getActiveTab()?.showQuickFilter() },
+            Triple("TurtleCommander.QuickView", "Quick View") { invokeById("TurtleCommander.QuickView") },
             Triple("TurtleCommander.NewTab", "Tab") { activePanel().openNewTab() },
             Triple("TurtleCommander.CopyFiles", "Copy") { activePanel().getActiveTab()?.performCopy() },
             Triple("TurtleCommander.MoveFiles", "Move") { activePanel().getActiveTab()?.performMove() },

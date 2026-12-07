@@ -11,6 +11,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.util.ui.JBUI
 import io.github.jhspetersson.turtlecommander.action.TabContextMenuState
 import io.github.jhspetersson.turtlecommander.dialog.FileSearchCriteria
+import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.service.FavoritesChangeListener
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.service.FileOperationService
@@ -59,6 +60,14 @@ class FileManagerPanel(
     private val closedTabs: ArrayDeque<ClosedTabEntry> = ArrayDeque()
     private val closedTabsLimit = 32
     private val directoryChangeListeners = mutableListOf<() -> Unit>()
+    private val cards = CardLayout()
+    private val cardHost = JPanel(cards)
+    private var quickViewWatcher: (() -> Unit)? = null
+
+    internal var quickView: QuickViewPanel? = null
+        private set
+
+    val isQuickViewShown: Boolean get() = quickView != null
 
     init {
         appendPlusTab()
@@ -71,6 +80,7 @@ class FileManagerPanel(
             syncViewToggle()
             getActiveTab()?.revalidateIfStale()
             fireDirectoryChanged()
+            quickViewWatcher?.invoke()
         }
 
         tabbedPane.addMouseListener(object : MouseAdapter() {
@@ -225,7 +235,8 @@ class FileManagerPanel(
             add(tabbedPaneWrapper)
         }
 
-        add(layeredWrapper, BorderLayout.CENTER)
+        cardHost.add(layeredWrapper, CARD_TABS)
+        add(cardHost, BorderLayout.CENTER)
 
         applyTabbedPaneStyle()
     }
@@ -321,6 +332,7 @@ class FileManagerPanel(
         fileTab.border = savedBorder
 
         target.tabbedPane.setTabComponentAt(insertAt, target.createTabHeader(title, fileTab))
+        fileTab.onSelectionShown = { tab -> target.selectionShown(tab) }
         target.tabbedPane.selectedIndex = insertAt
 
         // Update the tab's callbacks to point to the new panel context
@@ -512,6 +524,7 @@ class FileManagerPanel(
             otherPanelTabProvider = { otherPanel?.getActiveTab() },
         )
         parentDisposable?.let { Disposer.register(it, fileTab) }
+        fileTab.onSelectionShown = { tab -> selectionShown(tab) }
 
         // Insert before the "+" tab (or at the caller-requested index, clamped)
         val plusIndex = tabbedPane.indexOfComponent(addTabPlaceholder)
@@ -870,7 +883,38 @@ class FileManagerPanel(
     }
 
     fun showDriveSelector() {
+        hideQuickView()
         getActiveTab()?.showDriveSelector()
+    }
+
+    fun showQuickView() {
+        if (quickView != null) return
+        val source = otherPanel ?: return
+        val view = QuickViewPanel(project) {
+            hideQuickView()
+            source.focusActiveTab()
+        }
+        parentDisposable?.let { Disposer.register(it, view) }
+        quickView = view
+        cardHost.add(view, CARD_QUICK_VIEW)
+        cards.show(cardHost, CARD_QUICK_VIEW)
+        source.quickViewWatcher = { view.show(source.quickViewEntry()) }
+        view.show(source.quickViewEntry())
+    }
+
+    fun hideQuickView() {
+        val view = quickView ?: return
+        quickView = null
+        otherPanel?.quickViewWatcher = null
+        cards.show(cardHost, CARD_TABS)
+        cardHost.remove(view)
+        Disposer.dispose(view)
+    }
+
+    private fun quickViewEntry(): FileEntry? = getActiveTab()?.getSelectedEntry()?.takeUnless { it.isParentLink }
+
+    private fun selectionShown(tab: FileTab) {
+        if (tab === getActiveTab()) quickViewWatcher?.invoke()
     }
 
     private fun syncViewToggle() {
@@ -893,6 +937,7 @@ class FileManagerPanel(
     internal var focusSearchPanel: (SearchResultsPanel) -> Unit = { it.requestTableFocus() }
 
     fun focusActiveTab() {
+        hideQuickView()
         val selected = tabbedPane.selectedComponent
         if (selected is SearchResultsPanel) {
             focusSearchPanel(selected)
@@ -925,5 +970,10 @@ class FileManagerPanel(
         val tab = getActiveTab() ?: return
         val fileOps = project.service<FileOperationService>()
         fileOps.launch { tab.navigateTo(tab.currentPath, selectName = selectName, requestFocus = requestFocus) }
+    }
+
+    private companion object {
+        const val CARD_TABS = "tabs"
+        const val CARD_QUICK_VIEW = "quickView"
     }
 }

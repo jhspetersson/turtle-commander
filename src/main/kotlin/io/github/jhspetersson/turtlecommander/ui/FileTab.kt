@@ -92,6 +92,7 @@ class FileTab(
         InputDialog(project, "Rename", "Enter new name:", initial).let { if (it.showAndGet()) it.inputValue else null }
     }
     internal var renameEditorInitialText: String? = null
+    internal var onSelectionShown: (FileTab) -> Unit = {}
 
     internal val fileOps = project.service<FileOperationService>()
     internal val tableModel = FileTableModel()
@@ -1287,6 +1288,7 @@ class FileTab(
         }
 
         statusLabel.text = sb.toString()
+        onSelectionShown(this)
 
         val path = currentPath
         if (path != freeSpaceLastPath) {

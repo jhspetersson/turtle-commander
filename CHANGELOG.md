@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Quick view (Ctrl+Q) previews the entry under the cursor in the other panel
+
 ## [0.7.134] - 2026-12-07
 
 ### Fixed
