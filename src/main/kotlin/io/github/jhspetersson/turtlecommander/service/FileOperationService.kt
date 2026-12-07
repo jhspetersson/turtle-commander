@@ -1220,12 +1220,30 @@ internal fun copyPreservingAttributes(source: Path, target: Path, replaceExistin
     if (!nofollow) refusePipeOrDevice(source)
     if (nofollow && recreatesLinks(source, target) && Files.isSymbolicLink(source)) {
         recreateLink(source, target, replaceExisting)
+    } else if (replaceExisting && replacesAFileWithAFile(source, target, nofollow)) {
+        copyThenReplace(source, target, options.filter { it != StandardCopyOption.REPLACE_EXISTING })
     } else if (replaceExisting) {
         withReadOnlyCleared(target) { Files.copy(source, target, *options.toTypedArray()) }
     } else {
         Files.copy(source, target, *options.toTypedArray())
     }
     OpenVfsRegistry.markModified(target)
+}
+
+private fun replacesAFileWithAFile(source: Path, target: Path, nofollow: Boolean): Boolean {
+    if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) return false
+    return if (nofollow) Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) else Files.isRegularFile(source)
+}
+
+private fun copyThenReplace(source: Path, target: Path, options: List<CopyOption>) {
+    val staged = stagingSibling(target, "copy")
+    try {
+        Files.copy(source, staged, *options.toTypedArray())
+        withReadOnlyCleared(target) { Files.move(staged, target, StandardCopyOption.REPLACE_EXISTING) }
+    } catch (e: Exception) {
+        runCatching { deleteIfExistsClearingReadOnly(staged) }
+        throw e
+    }
 }
 
 private fun recreatesLinks(source: Path, target: Path): Boolean {

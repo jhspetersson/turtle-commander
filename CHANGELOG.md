@@ -8,6 +8,10 @@
 
 - Quick view (Ctrl+Q) previews the entry under the cursor in the other panel
 
+### Fixed
+
+- Overwriting keeps the old file or archive entry when the new one cannot be read
+
 ## [0.7.134] - 2026-12-07
 
 ### Fixed
