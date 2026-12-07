@@ -215,7 +215,7 @@ class VfsEditService(
             entry.vfsFileRelPath.isEmpty() -> innermostVfs.root
             else -> innermostVfs.root.resolve(entry.vfsFileRelPath)
         }
-        Files.copy(entry.tempFilePath, target, StandardCopyOption.REPLACE_EXISTING)
+        Files.copy(entry.tempFilePath, fileBehindLink(target, innermostVfs), StandardCopyOption.REPLACE_EXISTING)
         entry.vfsFilePath = target
 
         // Capture the relative path of currentPath BEFORE any flush invalidates it
@@ -233,6 +233,16 @@ class VfsEditService(
         stack.firstOrNull()?.let { SharedVfsRegistry.notifyMutated(it.vfs, it.mutationListener) }
 
         entry.onAfterFlush?.invoke(currentPathRel)
+    }
+
+    private fun fileBehindLink(target: Path, vfs: VirtualFileSystem?): Path {
+        if (vfs == null || !Files.isSymbolicLink(target)) return target
+        val root = runCatching { vfs.root.toRealPath() }.getOrNull()
+        val real = runCatching { target.toRealPath() }.getOrNull()
+        if (root == null || real == null || !real.startsWith(root) || !Files.isRegularFile(real)) {
+            throw IOException("\"${target.fileName}\" is a link, and the file it points to is not in the archive")
+        }
+        return vfs.root.resolve(root.relativize(real))
     }
 
     override fun dispose() {
