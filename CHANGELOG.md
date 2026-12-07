@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- A move out of an archive shown in a background tab is saved to that archive
 - Editing a link inside an archive changes the file it points to instead of replacing the link
 - A 7z archive with repeated or case-colliding names keeps the first one and opens read-only
 - Files moved out of a tar that cannot be read are no longer delivered as zeros

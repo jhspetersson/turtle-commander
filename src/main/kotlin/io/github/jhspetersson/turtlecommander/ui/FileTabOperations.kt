@@ -249,8 +249,14 @@ internal fun FileTab.runTransfer(
                         }
                     }
                 }
+                if (sourceArchive != null && sourceArchive.last().vfs !== destinationArchive?.last()?.vfs) {
+                    withContext(Dispatchers.IO) { saveArchiveStackLocked(sourceArchive) }
+                }
             }
             destinationArchive?.let { SharedVfsRegistry.notifyMutated(it.first().vfs) }
+            sourceArchive?.takeIf { it.first().vfs !== destinationArchive?.first()?.vfs }?.let { stack ->
+                SharedVfsRegistry.notifyMutated(stack.first().vfs, vfsStack.firstOrNull { it.vfs === stack.first().vfs }?.mutationListener)
+            }
 
             onTransferFinished?.invoke()
             refreshAfterVfsChange()
