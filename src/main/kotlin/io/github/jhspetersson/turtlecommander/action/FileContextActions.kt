@@ -493,6 +493,7 @@ class ShowPropertiesAction : EdtAction() {
         // native attempt and use the Swing dialog, which reads from the
         // FileEntry record we already have.
         val canUseNative = tab?.isInsideArchive != true
+        val shownPath = if (canUseNative) null else entryFullPath(entry, tab)
         // The native call shells out (ShellExecuteEx / osascript / gdbus) and can block
         // for up to a second — run it on a pooled thread and only hop back to the EDT
         // for the Swing fallback dialog.
@@ -500,7 +501,7 @@ class ShowPropertiesAction : EdtAction() {
             val opened = canUseNative && NativeProperties.showProperties(entry.path)
             if (!opened) {
                 ApplicationManager.getApplication().invokeLater {
-                    PropertiesDialog(project, entry).show()
+                    PropertiesDialog(project, entry, shownPath).show()
                 }
             }
         }

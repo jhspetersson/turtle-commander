@@ -12,6 +12,7 @@ import com.intellij.util.ui.JBUI
 import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.ui.installStandardContextMenu
 import io.github.jhspetersson.turtlecommander.util.DateTimeFormatters
+import io.github.jhspetersson.turtlecommander.util.shownParentOf
 import io.github.jhspetersson.turtlecommander.util.formatSize
 import io.github.jhspetersson.turtlecommander.util.walkDirectoryTotals
 import java.awt.BorderLayout
@@ -44,7 +45,14 @@ import javax.swing.SwingUtilities
 class PropertiesDialog(
     project: Project?,
     private val entry: FileEntry,
+    private val shownPath: String? = null,
 ) : DialogWrapper(project) {
+
+    internal val pathText: String = shownPath ?: entry.path.toAbsolutePath().toString()
+    internal val locationText: String = when {
+        shownPath != null -> shownParentOf(shownPath).ifEmpty { shownPath }
+        else -> entry.path.parent?.toAbsolutePath()?.toString() ?: pathText
+    }
 
     private val sizeField = copyableField(initialSizeText())
     private val accessedField = copyableField("…")
@@ -78,8 +86,8 @@ class PropertiesDialog(
     override fun createCenterPanel(): JComponent {
         val builder = FormBuilder.createFormBuilder()
             .addLabeledComponent("Type:", copyableField(typeDescription()))
-            .addLabeledComponent("Path:", copyableField(entry.path.toAbsolutePath().toString()))
-            .addLabeledComponent("Location:", copyableField(locationText()))
+            .addLabeledComponent("Path:", copyableField(pathText))
+            .addLabeledComponent("Location:", copyableField(locationText))
             .addLabeledComponent("Size:", sizeField)
             .addLabeledComponent("Created:", copyableField(formatTime(entry.creationTime?.toMillis())))
             .addLabeledComponent("Modified:", copyableField(formatTime(entry.lastModified?.toMillis())))
@@ -144,9 +152,6 @@ class PropertiesDialog(
         return type.description.ifEmpty { type.name }
     }
 
-    private fun locationText(): String =
-        entry.path.parent?.toAbsolutePath()?.toString() ?: entry.path.toAbsolutePath().toString()
-
     private fun initialSizeText(): String =
         if (entry.isDirectory) "Calculating…"
         else "${formatSize(entry.size)} (${"%,d".format(entry.size)} bytes)"
@@ -169,8 +174,10 @@ class PropertiesDialog(
         null
     }
 
-    private fun formatTime(millis: Long?): String {
-        if (millis == null || millis <= 0) return "-"
-        return DateTimeFormatters.format(millis)
-    }
+    private fun formatTime(millis: Long?): String = propertiesTimeText(millis)
+}
+
+internal fun propertiesTimeText(millis: Long?): String {
+    if (millis == null) return "-"
+    return DateTimeFormatters.format(millis)
 }
