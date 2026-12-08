@@ -11,6 +11,7 @@
 ### Fixed
 
 - Importing a theme named Default no longer replaces the built-in theme
+- Up and Down in the command line step from the cursor when files are marked
 
 ## [0.7.135] - 2026-12-08
 

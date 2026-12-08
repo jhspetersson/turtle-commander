@@ -19,7 +19,8 @@ internal class TableFileView(private val table: JTable) : FileView {
     override val component: JComponent get() = table
     override val card: String get() = FileTab.VIEW_TABLE
     override val rowCount: Int get() = table.rowCount
-    override val selectedRow: Int get() = table.selectedRow
+    override val selectedRow: Int
+        get() = table.selectionModel.leadSelectionIndex.takeIf { it in 0 until table.rowCount } ?: table.selectedRow
 
     override fun selectRow(row: Int) {
         table.setRowSelectionInterval(row, row)
@@ -32,7 +33,8 @@ internal class TableFileView(private val table: JTable) : FileView {
 internal class ListFileView(private val list: JList<*>, override val card: String) : FileView {
     override val component: JComponent get() = list
     override val rowCount: Int get() = list.model.size
-    override val selectedRow: Int get() = list.selectedIndex
+    override val selectedRow: Int
+        get() = list.leadSelectionIndex.takeIf { it in 0 until list.model.size } ?: list.selectedIndex
 
     override fun selectRow(row: Int) {
         list.selectedIndex = row
