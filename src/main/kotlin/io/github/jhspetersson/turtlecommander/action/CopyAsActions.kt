@@ -18,6 +18,7 @@ import java.time.format.DateTimeFormatter
 import java.nio.file.Path
 import io.github.jhspetersson.turtlecommander.util.joinShownPath
 import io.github.jhspetersson.turtlecommander.util.namesBelow
+import io.github.jhspetersson.turtlecommander.ui.shownParentPath
 
 private fun resolveEntry(): FileEntry? = FileContextMenuState.clickedEntry
 
@@ -392,11 +393,7 @@ class TabCopyAsParentPathAction : TabContextAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val (panel, tabIndex) = resolveTabContext(e)
         val tab = panel?.getTabAt(tabIndex) ?: return
-        if (tab.isInsideArchive) {
-            CopyPasteManager.copyTextToClipboard(tab.realFilesystemPath.toString())
-        } else {
-            CopyPasteManager.copyTextToClipboard(tab.currentPath.parent?.toString() ?: "")
-        }
+        CopyPasteManager.copyTextToClipboard(tab.shownParentPath())
     }
 }
 

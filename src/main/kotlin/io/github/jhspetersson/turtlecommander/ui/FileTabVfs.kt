@@ -31,6 +31,7 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.StandardOpenOption
 import java.nio.file.Files
 import java.nio.file.Path
+import io.github.jhspetersson.turtlecommander.util.shownParentOf
 import io.github.jhspetersson.turtlecommander.util.shownSeparator
 
 internal fun FileTab.enterVfs(entry: FileEntry) {
@@ -326,6 +327,9 @@ internal fun FileTab.buildVfsStackPrefixes(): Pair<String, List<String>> {
     }
     return separator to prefixes
 }
+
+internal fun FileTab.shownParentPath(): String =
+    if (isInsideArchive) shownParentOf(getDisplayPath()) else currentPath.parent?.toString().orEmpty()
 
 fun FileTab.getDisplayPath(): String {
     val vfs = currentVfs ?: return currentPath.toString()

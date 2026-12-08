@@ -4,6 +4,8 @@ import java.nio.file.Path
 
 internal fun shownSeparator(shown: String): String = if (shown.contains('\\')) "\\" else "/"
 
+internal fun shownParentOf(shown: String): String = shown.substringBeforeLast(shownSeparator(shown), "")
+
 internal fun namesBelow(root: Path, path: Path): List<String>? = runCatching {
     path.takeIf { it.startsWith(root) }?.let { below -> root.relativize(below).map { it.toString() }.filter { it.isNotEmpty() } }
 }.getOrNull()
