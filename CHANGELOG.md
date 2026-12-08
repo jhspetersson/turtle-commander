@@ -14,6 +14,7 @@
 - Up and Down in the command line step from the cursor when files are marked
 - Copy as > Parent Path on a tab inside an archive copies the folder above it in the archive
 - Properties of an archive entry show its archive path, and a date at the epoch is shown
+- A folder link can be copied or moved into the folder it points to
 
 ## [0.7.135] - 2026-12-08
 

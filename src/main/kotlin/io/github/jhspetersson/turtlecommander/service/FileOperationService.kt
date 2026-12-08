@@ -445,7 +445,7 @@ class FileOperationService(
         loop@ for (source in sources) {
             if (isCancelled()) break
             val target = destination.resolve(source.name)
-            if (targetIsInsideSource(source, target)) {
+            if (targetIsInsideSource(source, target, sourceLinkStaysALink = true)) {
                 onError(source, IOException("Cannot copy \"${source.name}\" into itself"))
                 continue@loop
             }
@@ -638,7 +638,7 @@ class FileOperationService(
         loop@ for (source in sources) {
             if (isCancelled()) break
             val target = destination.resolve(source.name)
-            if (targetIsInsideSource(source, target)) {
+            if (targetIsInsideSource(source, target, sourceLinkStaysALink = true)) {
                 onError(source, IOException("Cannot move \"${source.name}\" into itself"))
                 continue@loop
             }
@@ -1321,12 +1321,24 @@ private fun recreateLink(source: Path, target: Path, replaceExisting: Boolean) {
     }
 }
 
-internal fun targetIsInsideSource(source: Path, target: Path): Boolean =
+internal fun targetIsInsideSource(source: Path, target: Path, sourceLinkStaysALink: Boolean = false): Boolean =
     try {
-        source.fileSystem == target.fileSystem && resolveExistingPrefix(target).startsWith(resolveExistingPrefix(source))
+        when {
+            source.fileSystem != target.fileSystem -> false
+            sourceLinkStaysALink && Files.isSymbolicLink(source) -> {
+                val from = resolveBelowRealParent(source)
+                resolveBelowRealParent(target) == from || resolveExistingPrefix(target).startsWith(from)
+            }
+            else -> resolveExistingPrefix(target).startsWith(resolveExistingPrefix(source))
+        }
     } catch (_: Exception) {
         false
     }
+
+private fun resolveBelowRealParent(path: Path): Path {
+    val absolute = path.toAbsolutePath().normalize()
+    return absolute.parent?.let { resolveExistingPrefix(it).resolve(absolute.fileName) } ?: absolute
+}
 
 private fun resolveExistingPrefix(path: Path): Path {
     val absolute = path.toAbsolutePath().normalize()
