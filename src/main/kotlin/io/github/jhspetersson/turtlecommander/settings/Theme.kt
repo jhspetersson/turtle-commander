@@ -489,7 +489,7 @@ object ThemeManager {
         val conflict = state.themes.any { it.name == theme.name }
 
         if (conflict) {
-            if (overwrite) {
+            if (overwrite && theme.name != Theme.DEFAULT.name) {
                 val idx = state.themes.indexOfFirst { it.name == theme.name }
                 state.themes[idx] = SavedTheme.fromTheme(theme)
                 return Pair(ImportResult.Replaced, theme.name)

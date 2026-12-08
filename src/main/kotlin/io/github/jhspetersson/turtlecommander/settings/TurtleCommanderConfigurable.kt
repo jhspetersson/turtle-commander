@@ -669,7 +669,7 @@ class TurtleCommanderConfigurable @JvmOverloads constructor(
         }
         val state = themeState()
         val allNames = ThemeManager.getAllThemes(state).map { it.name }.toSet()
-        val overwrite = if (theme.name in allNames) {
+        val overwrite = if (theme.name in allNames && theme.name != Theme.DEFAULT.name) {
             val choice = Messages.showYesNoCancelDialog(
                 "A theme named \"${theme.name}\" already exists. Overwrite it?",
                 "Import Theme", "Overwrite", "Rename", "Cancel", null

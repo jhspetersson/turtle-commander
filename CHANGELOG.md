@@ -8,6 +8,10 @@
 
 - Synchronize Directories (Ctrl+Shift+S) compares the folders of both panels and copies the differences
 
+### Fixed
+
+- Importing a theme named Default no longer replaces the built-in theme
+
 ## [0.7.135] - 2026-12-08
 
 ### Added
