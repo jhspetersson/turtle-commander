@@ -24,6 +24,7 @@ import io.github.jhspetersson.turtlecommander.model.FileEntry
 import io.github.jhspetersson.turtlecommander.operation.CombineFilesOperation
 import io.github.jhspetersson.turtlecommander.operation.MultiRenameTemplate
 import io.github.jhspetersson.turtlecommander.operation.SplitFileOperation
+import io.github.jhspetersson.turtlecommander.operation.SyncCopy
 import io.github.jhspetersson.turtlecommander.service.ArchiveService
 import io.github.jhspetersson.turtlecommander.service.KeptSources
 import io.github.jhspetersson.turtlecommander.service.OverwritePolicy
@@ -259,6 +260,70 @@ internal fun FileTab.runTransfer(
             }
 
             onTransferFinished?.invoke()
+            refreshAfterVfsChange()
+            withContext(Dispatchers.EDT) {
+                onRefreshOtherPanel()
+            }
+        }
+    }
+}
+
+internal fun FileTab.performSynchronize() {
+    val other = getOtherPanelTab() ?: return
+    val onTheLeft = stateService?.let { it.panelOf(this) !== it.rightPanel } ?: true
+    val (leftTab, rightTab) = if (onTheLeft) this to other else other to this
+    val leftRoot = leftTab.currentPath
+    val rightRoot = rightTab.currentPath
+    if (leftRoot.fileSystem == rightRoot.fileSystem && (leftRoot.startsWith(rightRoot) || rightRoot.startsWith(leftRoot))) {
+        fileErrorNotification(
+            if (leftRoot == rightRoot) "Both panels show the same folder" else "Cannot synchronize a folder with one inside it",
+        )
+        return
+    }
+    val dialog = SynchronizeDialog(
+        project,
+        SyncSide(leftTab.currentPath, leftTab.getDisplayPath(), leftTab.currentVfs?.isReadOnly != true),
+        SyncSide(rightTab.currentPath, rightTab.getDisplayPath(), rightTab.currentVfs?.isReadOnly != true),
+    )
+    if (!dialog.showAndGet()) return
+    runSynchronize(dialog.plannedCopies(), leftTab.currentPath, rightTab.currentPath)
+}
+
+internal fun FileTab.runSynchronize(copies: List<SyncCopy>, leftRoot: Path, rightRoot: Path) {
+    if (copies.isEmpty()) return
+    val roots = listOf(leftRoot, rightRoot)
+    val written = roots.filter { root -> copies.any { it.target.fileSystem == root.fileSystem && it.target.startsWith(root) } }
+    val archives = written.mapNotNull { archiveStackOwning(it) }.distinctBy { it.last().vfs }
+    fileOps.launch {
+        withUninterruptedProgress(project, "Synchronizing folders") { indicator ->
+            val refusal = archives.firstNotNullOfOrNull { archiveWriteRefusal(it) }
+            if (refusal != null) {
+                fileErrorNotification("Failed to synchronize: ${fileErrorMessage(refusal)}", refusal)
+                return@withUninterruptedProgress
+            }
+            indicator.isIndeterminate = false
+            withLocks(transferWriteLocks(roots)) {
+                val held = holdArchives(archives)
+                try {
+                    fileOps.copyComparedFilesWithProgress(
+                        copies,
+                        written,
+                        { count, name ->
+                            indicator.fraction = count.toDouble() / copies.size
+                            indicator.text = "Copying $count / ${copies.size}"
+                            indicator.text2 = name
+                        },
+                        { path, error ->
+                            fileErrorNotification("Failed to copy ${path.fileName}: ${fileErrorMessage(error)}")
+                        },
+                        { indicator.isCanceled },
+                    )
+                } finally {
+                    withContext(Dispatchers.IO) { releaseArchives(held) }
+                }
+                for (archive in archives) withContext(Dispatchers.IO) { saveArchiveStackLocked(archive) }
+            }
+            archives.forEach { SharedVfsRegistry.notifyMutated(it.first().vfs) }
             refreshAfterVfsChange()
             withContext(Dispatchers.EDT) {
                 onRefreshOtherPanel()

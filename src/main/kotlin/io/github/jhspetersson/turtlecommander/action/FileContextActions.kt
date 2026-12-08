@@ -391,6 +391,16 @@ internal fun archiveFileBytes(path: Path): ByteArray? {
     return Files.readAllBytes(path)
 }
 
+internal fun diffContentOf(project: Project, name: String, path: Path, bytes: ByteArray?): DiffContent? {
+    val factory = DiffContentFactory.getInstance()
+    if (bytes != null) {
+        val fileType = FileTypeManager.getInstance().getFileTypeByFileName(name)
+        return factory.createFromBytes(project, bytes, fileType, name)
+    }
+    val file = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path) ?: return null
+    return factory.create(project, file)
+}
+
 class CompareFilesAction : EdtAction() {
     override fun update(e: AnActionEvent) {
         e.presentation.isEnabledAndVisible = resolveFiles(e).let { it.first != null && it.second != null }
@@ -410,8 +420,8 @@ class CompareFilesAction : EdtAction() {
                 return@launch
             }
             withContext(Dispatchers.EDT) {
-                val leftContent = diffContent(project, left, bytes.first) ?: return@withContext
-                val rightContent = diffContent(project, right, bytes.second) ?: return@withContext
+                val leftContent = diffContentOf(project, left.name, left.path, bytes.first) ?: return@withContext
+                val rightContent = diffContentOf(project, right.name, right.path, bytes.second) ?: return@withContext
                 val request = SimpleDiffRequest(
                     "${left.name} vs ${right.name}",
                     leftContent,
@@ -422,16 +432,6 @@ class CompareFilesAction : EdtAction() {
                 DiffManager.getInstance().showDiff(project, request)
             }
         }
-    }
-
-    private fun diffContent(project: Project, entry: FileEntry, bytes: ByteArray?): DiffContent? {
-        val factory = DiffContentFactory.getInstance()
-        if (bytes != null) {
-            val fileType = FileTypeManager.getInstance().getFileTypeByFileName(entry.name)
-            return factory.createFromBytes(project, bytes, fileType, entry.name)
-        }
-        val file = LocalFileSystem.getInstance().findFileByNioFile(entry.path) ?: return null
-        return factory.create(project, file)
     }
 
     private fun resolveFiles(e: AnActionEvent): Pair<FileEntry?, FileEntry?> {

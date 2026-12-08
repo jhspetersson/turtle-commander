@@ -210,6 +210,18 @@ class ToggleQuickViewAction : EdtAction() {
     }
 }
 
+class SynchronizeDirectoriesAction : FileManagerAction() {
+    override fun update(e: AnActionEvent) {
+        val tab = findActiveTab(e)
+        val twoPanels = e.project?.service<FileManagerStateService>()?.isSinglePanelLayout() == false
+        e.presentation.isEnabled = tab != null && tab.hasAnyViewFocus() && twoPanels && tab.getOtherPanelTab() != null
+    }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        findActiveTab(e)?.performSynchronize()
+    }
+}
+
 class ShowContextMenuAction : FileManagerAction() {
     override fun actionPerformed(e: AnActionEvent) {
         findActiveTab(e)?.showContextMenu()

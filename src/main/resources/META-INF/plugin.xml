@@ -268,6 +268,13 @@
                     description="Preview the file under the cursor in the other panel">
                 <keyboard-shortcut first-keystroke="ctrl Q" keymap="$default"/>
             </action>
+            <action id="TurtleCommander.SynchronizeDirectories"
+                    class="io.github.jhspetersson.turtlecommander.action.SynchronizeDirectoriesAction"
+                    text="Synchronize Directories..."
+                    icon="AllIcons.Actions.Diff"
+                    description="Compare the folders of both panels and copy the differences">
+                <keyboard-shortcut first-keystroke="ctrl shift S" keymap="$default"/>
+            </action>
             <action id="TurtleCommander.Refresh"
                     class="io.github.jhspetersson.turtlecommander.action.RefreshAction"
                     text="Refresh"
@@ -624,6 +631,7 @@
             <reference ref="TurtleCommander.CombineFiles"/>
             <separator/>
             <reference ref="TurtleCommander.CompareFiles"/>
+            <reference ref="TurtleCommander.SynchronizeDirectories"/>
             <separator/>
             <reference ref="TurtleCommander.SearchInDirectory"/>
             <separator/>

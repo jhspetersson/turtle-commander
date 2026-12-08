@@ -5,6 +5,8 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.util.SystemInfo
 import io.github.jhspetersson.turtlecommander.model.FileEntry
+import io.github.jhspetersson.turtlecommander.operation.SyncCopy
+import io.github.jhspetersson.turtlecommander.operation.SyncFile
 import io.github.jhspetersson.turtlecommander.settings.ColorRuleManager
 import io.github.jhspetersson.turtlecommander.settings.RuleMatcher
 import io.github.jhspetersson.turtlecommander.settings.TextProperty
@@ -473,6 +475,44 @@ class FileOperationService(
             }
         }
         invalidateListingCacheUnder(destination)
+    }
+
+    internal suspend fun copyComparedFilesWithProgress(
+        copies: List<SyncCopy>,
+        roots: List<Path>,
+        onProgress: suspend (copiedCount: Int, currentFile: String) -> Unit,
+        onError: suspend (path: Path, error: Exception) -> Unit,
+        isCancelled: () -> Boolean,
+    ): Unit = withContext(Dispatchers.IO) {
+        var copiedCount = 0
+        for (copy in copies) {
+            if (isCancelled()) break
+            val source = copy.source.path
+            try {
+                refuseChangedSinceCompared(copy.source)
+                if (copy.replaced != null) {
+                    refuseChangedSinceCompared(copy.replaced)
+                } else if (Files.exists(copy.target, LinkOption.NOFOLLOW_LINKS)) {
+                    throw IOException("\"${copy.target.name}\" appeared in the other folder since the folders were compared")
+                }
+                OpenVfsRegistry.materializeIfNeeded(source)
+                copy.target.parent?.let { Files.createDirectories(it) }
+                copyPreservingAttributes(source, copy.target, replaceExisting = copy.replaced != null)
+                copiedCount++
+                onProgress(copiedCount, source.name)
+            } catch (e: Exception) {
+                thisLogger().warn("Failed to copy $source to ${copy.target}: ${e.message}")
+                onError(source, e)
+            }
+        }
+        roots.forEach { invalidateListingCacheUnder(it) }
+    }
+
+    private fun refuseChangedSinceCompared(file: SyncFile) {
+        val now = Files.readAttributes(file.path, BasicFileAttributes::class.java)
+        if (now.size() != file.size || now.lastModifiedTime().toMillis() != file.modified.toMillis()) {
+            throw IOException("\"${file.path.name}\" changed since the folders were compared")
+        }
     }
 
     /**
