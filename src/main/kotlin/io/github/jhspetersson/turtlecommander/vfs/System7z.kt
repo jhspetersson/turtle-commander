@@ -3,8 +3,11 @@ package io.github.jhspetersson.turtlecommander.vfs
 import com.intellij.openapi.util.SystemInfo
 import java.io.File
 import java.io.IOException
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -112,6 +115,24 @@ internal object System7z {
                 "system 7-Zip exited with code $exit. Tail of output:\n" + tail.joinToString("\n"),
             )
         }
+    }
+
+    fun removeEscapingLinks(root: Path): List<String> {
+        val links = mutableListOf<Path>()
+        Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (attrs.isSymbolicLink) links.add(file)
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+        })
+        val escaping = links.filter { link ->
+            val target = runCatching { Files.readSymbolicLink(link).toString() }.getOrNull()
+            target == null || symlinkTargetEscapes(root, link, target)
+        }
+        for (link in escaping) Files.deleteIfExists(link)
+        return escaping.map { root.relativize(it).joinToString("/") }
     }
 
     private val versionCache = ConcurrentHashMap<String, Int>()

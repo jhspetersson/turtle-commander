@@ -35,7 +35,7 @@ class MsiVirtualFileSystem(
                 "Browsing MSI packages requires a system 7-Zip. ${System7z.INSTALL_HINT}",
             )
         }
-        System7z.extract(archivePath, into, progress)
+        extractWithSystem7z(into, progress)
     }
 
     private fun sniffIsCompoundFile(): Boolean {

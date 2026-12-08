@@ -22,6 +22,7 @@
 - A delete inside an archive is saved when the tab leaves the archive while files are counted
 - A search result inside a nested archive opens in that archive
 - Exported color rules keep leading and trailing spaces of a pattern
+- Links pointing outside an archive are removed after an extraction by the system 7-Zip
 
 ## [0.7.135] - 2026-12-08
 

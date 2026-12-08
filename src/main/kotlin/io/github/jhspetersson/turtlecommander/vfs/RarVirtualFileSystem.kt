@@ -261,13 +261,13 @@ class RarVirtualFileSystem(
             throw System7zUnavailableException(missingBinaryMessage)
         }
         try {
-            System7z.extract(archivePath, into, progress, password)
+            extractWithSystem7z(into, progress, password)
         } catch (e: IOException) {
             if (password == null && looksEncrypted(e)) {
                 val pw = promptPassword()
                     ?: throw IOException("Password required to open ${archivePath.fileName}.")
                 reset(into)
-                System7z.extract(archivePath, into, progress, pw)
+                extractWithSystem7z(into, progress, pw)
             } else {
                 throw e
             }

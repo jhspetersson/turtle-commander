@@ -47,7 +47,7 @@ class DiskImageVirtualFileSystem(
                 )
             }
         }
-        System7z.extract(archivePath, into, progress)
+        extractWithSystem7z(into, progress)
     }
 
     private fun extension(): String? =

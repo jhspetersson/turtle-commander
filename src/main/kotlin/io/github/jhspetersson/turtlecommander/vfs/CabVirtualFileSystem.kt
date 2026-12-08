@@ -87,7 +87,7 @@ class CabVirtualFileSystem internal constructor(
                 "This CAB archive couldn't be read in-process. ${System7z.INSTALL_HINT}",
             ).initCause(cause)
         }
-        System7z.extract(archivePath, into, progress)
+        extractWithSystem7z(into, progress)
     }
 
     private fun sniffIsCab(): Boolean {

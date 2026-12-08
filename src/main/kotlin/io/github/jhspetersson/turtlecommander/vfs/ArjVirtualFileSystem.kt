@@ -45,7 +45,7 @@ class ArjVirtualFileSystem(
                         System7z.INSTALL_HINT,
                 )
             }
-            System7z.extract(archivePath, into, progress)
+            extractWithSystem7z(into, progress)
         }
     }
 

@@ -35,7 +35,7 @@ class SquashfsVirtualFileSystem(
                 "Browsing SquashFS images requires a system 7-Zip. ${System7z.INSTALL_HINT}",
             )
         }
-        System7z.extract(archivePath, into, progress)
+        extractWithSystem7z(into, progress)
     }
 
     private fun sniffIsSquashfs(): Boolean {

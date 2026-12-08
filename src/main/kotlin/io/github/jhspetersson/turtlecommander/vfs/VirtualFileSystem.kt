@@ -746,6 +746,13 @@ abstract class AbstractTempDirVirtualFileSystem(
         return resolved
     }
 
+    protected fun extractWithSystem7z(into: Path, progress: VfsOpenProgress, password: String? = null) {
+        System7z.extract(archivePath, into, progress, password)
+        for (name in System7z.removeEscapingLinks(into)) {
+            reportUnextractable(name, IOException("the link points outside the archive"))
+        }
+    }
+
     protected fun reportUnextractable(name: String, cause: Exception) {
         val detail = cause.message ?: cause.javaClass.simpleName
         thisLogger().warn("Opening $archivePath read-only: entry '$name' could not be extracted: $detail")

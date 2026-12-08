@@ -62,7 +62,7 @@ class SevenZipVirtualFileSystem(
                 into.toFile().deleteRecursively()
                 Files.createDirectory(into)
                 try {
-                    System7z.extract(archivePath, into, progress)
+                    extractWithSystem7z(into, progress)
                     return
                 } catch (toolError: Exception) {
                     throw IOException(
