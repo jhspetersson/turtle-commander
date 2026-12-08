@@ -154,11 +154,13 @@ class VfsEditService(
 
     private val activeEdits = ConcurrentHashMap<String, VfsEditEntry>()
 
+    internal var realPathOf: (Path) -> Path = { it.toRealPath() }
+
     private fun normalizeKey(path: String): String = path.replace('\\', '/')
     private fun normalizeKey(path: Path): String = normalizeKey(path.toString())
 
     private fun canonicalKey(path: Path): String =
-        normalizeKey(runCatching { path.toRealPath() }.getOrElse { path.toAbsolutePath().normalize() })
+        normalizeKey(runCatching { realPathOf(path) }.getOrElse { path.toAbsolutePath().normalize() })
 
     private fun canonicalKey(path: String): String =
         runCatching { Path.of(path) }.getOrNull()?.let { canonicalKey(it) } ?: normalizeKey(path)
@@ -172,6 +174,7 @@ class VfsEditService(
         activeEdits.containsKey(normalizedKey) || activeEdits.containsKey(canonicalKey(normalizedKey))
 
     fun onFileSaved(filePath: String) {
+        if (activeEdits.isEmpty()) return
         val entry = activeEdits[canonicalKey(filePath)] ?: return
         cs.launch {
             writeBack(entry)

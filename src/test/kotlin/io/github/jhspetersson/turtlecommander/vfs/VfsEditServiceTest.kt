@@ -301,4 +301,27 @@ class VfsEditServiceActiveEditsTest {
         assertNull(activeEdits[key1])
         assertNotNull(activeEdits[key2])
     }
+
+    @Test
+    fun `a save with no edit under way does not resolve the saved path`() {
+        val service = VfsEditService(CoroutineScope(SupervisorJob() + Dispatchers.IO))
+        val tempDir = Files.createTempDirectory("vfs-edit-idle-test-")
+        try {
+            val saved = Files.writeString(tempDir.resolve("saved.txt"), "text")
+            val resolved = java.util.concurrent.atomic.AtomicInteger()
+            service.realPathOf = { resolved.incrementAndGet(); it.toRealPath() }
+
+            service.onFileSaved(saved.toString())
+            assertEquals(0, resolved.get())
+
+            val edited = Files.writeString(tempDir.resolve("edited.txt"), "text")
+            service.trackEdit(VfsEditEntry(vfsFilePath = tempDir.resolve("target.txt"), tempFilePath = edited, vfsStack = mutableListOf()))
+            val before = resolved.get()
+            service.onFileSaved(saved.toString())
+            assertEquals(before + 1, resolved.get())
+        } finally {
+            service.dispose()
+            tempDir.toFile().deleteRecursively()
+        }
+    }
 }
