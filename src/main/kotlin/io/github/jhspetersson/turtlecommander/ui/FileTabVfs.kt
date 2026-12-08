@@ -289,9 +289,19 @@ internal suspend fun FileTab.saveArchiveAndRelist(
     }
     stack.first().let { SharedVfsRegistry.notifyMutated(it.vfs, it.mutationListener) }
     if (currentVfs !== vfs) return
-    val newPath = if (relativePath.isEmpty()) vfs.root else vfs.root.resolve(relativePath)
-    navigateTo(newPath, selectName = selectName, requestFocus = requestFocus)
+    val startPath = if (relativePath.isEmpty()) vfs.root else vfs.root.resolve(relativePath)
+    val here = vfsRelativePath(vfs, currentPath)
+    if (sameArchivePlace(here, relativePath)) {
+        navigateTo(startPath, selectName = selectName, requestFocus = requestFocus)
+        return
+    }
+    val herePath = if (here.isEmpty()) vfs.root else vfs.root.resolve(here)
+    val stillThere = withContext(Dispatchers.IO) { runCatching { Files.isDirectory(herePath) }.getOrDefault(false) }
+    if (stillThere) navigateTo(herePath, requestFocus = requestFocus) else navigateTo(startPath, selectName = selectName, requestFocus = requestFocus)
 }
+
+private fun sameArchivePlace(first: String, second: String): Boolean =
+    first.replace('\\', '/').trim('/') == second.replace('\\', '/').trim('/')
 
 internal suspend fun FileTab.refreshAfterVfsChange(selectName: String? = null) {
     invalidateFreeSpaceCache()

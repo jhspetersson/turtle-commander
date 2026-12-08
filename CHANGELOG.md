@@ -18,6 +18,7 @@
 - A relative link created in a folder that is itself a link points to the right file
 - Renaming a file to the name of its own hard link asks what to do instead of doing nothing
 - A second Backspace while leaving an archive no longer lands in the temp folder
+- A folder entered during a long change inside an archive stays shown when the change ends
 
 ## [0.7.135] - 2026-12-08
 
