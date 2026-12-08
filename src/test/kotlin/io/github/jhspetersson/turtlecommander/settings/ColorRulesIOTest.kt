@@ -458,4 +458,48 @@ class ColorRulesIOTest {
         val config = ColorRulesIO.parse(text)!!
         assertEquals(listOf("Two", "Five"), config.rules.map { it.name })
     }
+
+    @Test
+    fun `a pattern keeps its leading and trailing spaces`() {
+        val config = ColorRulesConfig(
+            name = "Spaces",
+            rules = listOf(
+                ColorRule(
+                    id = "rule-1",
+                    name = "Copies",
+                    matchers = listOf(
+                        RuleMatcher.Name(kind = PatternKind.REGEX, pattern = " - Copy ", caseSensitive = false),
+                        RuleMatcher.Contains(kind = PatternKind.EXACT, pattern = " lead", caseSensitive = false),
+                        RuleMatcher.Text(field = TextProperty.OWNER, kind = PatternKind.EXACT, pattern = "trail ", caseSensitive = false),
+                    ),
+                ),
+            ),
+        )
+
+        val round = ColorRulesIO.parse(ColorRulesIO.export(config))!!
+
+        val matchers = round.rules.single().matchers
+        assertEquals(" - Copy ", (matchers[0] as RuleMatcher.Name).pattern)
+        assertEquals(" lead", (matchers[1] as RuleMatcher.Contains).pattern)
+        assertEquals("trail ", (matchers[2] as RuleMatcher.Text).pattern)
+    }
+
+    @Test
+    fun `spaces around other values and keys are still ignored`() {
+        val text = listOf(
+            "name = Loose ",
+            "  rule.0.name = Rule ",
+            "rule.0.priority = 7 ",
+            "rule.0.matcher.0.type = NAME",
+            "rule.0.matcher.0.patternKind = EXACT",
+            "rule.0.matcher.0.pattern=a b",
+        ).joinToString("\r\n")
+
+        val round = ColorRulesIO.parse(text)!!
+
+        assertEquals("Loose", round.name)
+        assertEquals("Rule", round.rules.single().name)
+        assertEquals(7, round.rules.single().priority)
+        assertEquals("a b", (round.rules.single().matchers.single() as RuleMatcher.Name).pattern)
+    }
 }

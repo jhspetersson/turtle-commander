@@ -21,6 +21,7 @@
 - A folder entered during a long change inside an archive stays shown when the change ends
 - A delete inside an archive is saved when the tab leaves the archive while files are counted
 - A search result inside a nested archive opens in that archive
+- Exported color rules keep leading and trailing spaces of a pattern
 
 ## [0.7.135] - 2026-12-08
 

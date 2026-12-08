@@ -62,15 +62,19 @@ object ColorRulesIO {
     // --- Internals --------------------------------------------------------
 
     private val RULE_KEY_REGEX = Regex("^rule\\.(\\d+)\\..+$")
+    private const val PATTERN_KEY_SUFFIX = ".pattern"
 
     private fun parseProps(text: String): Map<String, String> {
         val props = mutableMapOf<String, String>()
         for (line in text.lines()) {
             val trimmed = line.trim()
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
-            val eqIdx = trimmed.indexOf('=')
+            val eqIdx = line.indexOf('=')
             if (eqIdx < 0) continue
-            props[trimmed.substring(0, eqIdx).trim()] = trimmed.substring(eqIdx + 1).trim()
+            val key = line.substring(0, eqIdx).trim()
+            val value = line.substring(eqIdx + 1)
+            val writtenTight = eqIdx > 0 && !line[eqIdx - 1].isWhitespace()
+            props[key] = if (writtenTight && key.endsWith(PATTERN_KEY_SUFFIX)) value else value.trim()
         }
         return props
     }
