@@ -23,6 +23,16 @@ internal fun isSameDirectoryEntry(first: Path, second: Path): Boolean = runCatch
     }
 }.getOrDefault(false)
 
+internal fun relativeLinkTarget(source: Path, linkDir: Path): Path {
+    val absolute = source.toAbsolutePath().normalize()
+    val from = runCatching { linkDir.toRealPath() }.getOrElse { linkDir.toAbsolutePath().normalize() }
+    return try {
+        from.relativize(absolute)
+    } catch (_: IllegalArgumentException) {
+        absolute
+    }
+}
+
 internal fun renameInPlace(source: Path, target: Path): Path {
     val sameEntry = Files.exists(target, LinkOption.NOFOLLOW_LINKS) && isSameDirectoryEntry(source, target)
     return if (sameEntry) Files.move(source, target, StandardCopyOption.ATOMIC_MOVE) else Files.move(source, target)

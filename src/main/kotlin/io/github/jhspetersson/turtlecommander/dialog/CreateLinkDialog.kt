@@ -7,6 +7,7 @@ import com.intellij.platform.ide.progress.runWithModalProgressBlocking
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBTextField
 import io.github.jhspetersson.turtlecommander.model.FileEntry
+import io.github.jhspetersson.turtlecommander.util.relativeLinkTarget
 import io.github.jhspetersson.turtlecommander.ui.installStandardContextMenu
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -197,11 +198,7 @@ class CreateLinkDialog(
     private fun targetFor(source: Path, linkDir: Path, hard: Boolean): Path {
         val absolute = source.toAbsolutePath().normalize()
         if (hard || absoluteRadio.isSelected) return absolute
-        return try {
-            linkDir.toAbsolutePath().normalize().relativize(absolute)
-        } catch (_: IllegalArgumentException) {
-            absolute
-        }
+        return relativeLinkTarget(source, linkDir)
     }
 
     private fun error(message: String) {

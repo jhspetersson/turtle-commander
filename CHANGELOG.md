@@ -15,6 +15,7 @@
 - Copy as > Parent Path on a tab inside an archive copies the folder above it in the archive
 - Properties of an archive entry show its archive path, and a date at the epoch is shown
 - A folder link can be copied or moved into the folder it points to
+- A relative link created in a folder that is itself a link points to the right file
 
 ## [0.7.135] - 2026-12-08
 
