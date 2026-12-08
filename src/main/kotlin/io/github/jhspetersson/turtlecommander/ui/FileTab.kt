@@ -152,6 +152,14 @@ class FileTab(
     }
     private val statusPanel = JPanel(BorderLayout())
     private var allEntries: List<FileEntry> = emptyList()
+        set(value) {
+            field = value
+            listedPaths = null
+        }
+    private var listedPaths: Set<Path>? = null
+
+    private fun isListed(path: Path): Boolean =
+        (listedPaths ?: allEntries.mapTo(HashSet()) { it.path }.also { listedPaths = it }).contains(path)
 
     /** [allEntries] after the quick filter; identical to it when no filter is active. */
     private var filteredEntries: List<FileEntry> = emptyList()
@@ -1601,7 +1609,7 @@ class FileTab(
 
     fun onFileContentChanged(path: Path) {
         if (currentVfs != null || !path.startsWith(currentPath)) return
-        if (allEntries.none { it.path == path }) return
+        if (!isListed(path)) return
         fileOps.invalidateListingCache(currentPath)
         fileOps.launch {
             val fresh = fileOps.readFileEntry(path) ?: return@launch
@@ -1612,7 +1620,9 @@ class FileTab(
     private fun replaceEntry(fresh: FileEntry) {
         val allIndex = allEntries.indexOfFirst { it.path == fresh.path }
         if (allIndex < 0) return
+        val paths = listedPaths
         allEntries = allEntries.toMutableList().also { it[allIndex] = fresh }
+        listedPaths = paths
         val filteredIndex = filteredEntries.indexOfFirst { it.path == fresh.path }
         if (filteredIndex >= 0) {
             filteredEntries = filteredEntries.toMutableList().also { it[filteredIndex] = fresh }
@@ -1625,7 +1635,8 @@ class FileTab(
                 if (model.getElementAt(i).path == fresh.path) model.set(i, fresh)
             }
         }
-        for (node in treeRootNode.depthFirstEnumeration().asSequence().filterIsInstance<DefaultMutableTreeNode>()) {
+        val treeNodes = if (viewMode == ViewMode.TREE) treeRootNode.depthFirstEnumeration().asSequence() else emptySequence()
+        for (node in treeNodes.filterIsInstance<DefaultMutableTreeNode>()) {
             val entry = node.userObject as? FileEntry ?: continue
             if (entry.path == fresh.path) {
                 node.userObject = fresh
