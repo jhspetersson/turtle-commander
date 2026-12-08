@@ -397,8 +397,11 @@ internal fun FileTab.performDelete(forcePermanent: Boolean = false) {
     if (downgradedFromRecycleBin && deleteDialog.isCheckboxSelected) {
         TurtleCommanderSettings.getInstance().state.deleteToRecycleBin = false
     }
-    val sourcePaths = selected.map { it.path }
+    runDelete(selected.map { it.path }, useRecycleBin)
+}
 
+internal fun FileTab.runDelete(sourcePaths: List<Path>, useRecycleBin: Boolean) {
+    val position = archivePosition()
     val taskTitle = if (useRecycleBin) "Moving files to Recycle Bin" else "Deleting files"
     val progressVerb = if (useRecycleBin) "Moving" else "Deleting"
     fileOps.launch {
@@ -407,29 +410,34 @@ internal fun FileTab.performDelete(forcePermanent: Boolean = false) {
             // OS call and the service ticks once per path, so the denominator is
             // the path count — countFiles' recursive total would leave the bar
             // stuck near zero, and the tree walk itself would be wasted work.
-            val totalFiles = if (useRecycleBin) {
-                sourcePaths.size
-            } else {
-                indicator.text = "Counting files..."
-                countFiles(sourcePaths, traverseJunctions = false) { indicator.isCanceled }
+            val delete: suspend () -> Unit = {
+                val totalFiles = if (useRecycleBin) {
+                    sourcePaths.size
+                } else {
+                    indicator.text = "Counting files..."
+                    countFilesToDelete(sourcePaths) { indicator.isCanceled }
+                }
+                indicator.isIndeterminate = false
+                fileOps.deleteFilesWithProgress(
+                    paths = sourcePaths,
+                    onProgress = { count, name ->
+                        indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
+                        indicator.text = "$progressVerb $count / $totalFiles"
+                        indicator.text2 = name
+                    },
+                    onError = { path, error ->
+                        fileErrorNotification("Failed to delete ${path.fileName}: ${fileErrorMessage(error)}")
+                    },
+                    isCancelled = { indicator.isCanceled },
+                    useRecycleBin = useRecycleBin,
+                )
             }
-            indicator.isIndeterminate = false
-
             try {
-                changeArchiveAndRelist {
-                    fileOps.deleteFilesWithProgress(
-                        paths = sourcePaths,
-                        onProgress = { count, name ->
-                            indicator.fraction = if (totalFiles > 0) count.toDouble() / totalFiles else 1.0
-                            indicator.text = "$progressVerb $count / $totalFiles"
-                            indicator.text2 = name
-                        },
-                        onError = { path, error ->
-                            fileErrorNotification("Failed to delete ${path.fileName}: ${fileErrorMessage(error)}")
-                        },
-                        isCancelled = { indicator.isCanceled },
-                        useRecycleBin = useRecycleBin,
-                    )
+                if (position != null) {
+                    changeArchiveAndRelist(position, change = delete)
+                } else {
+                    delete()
+                    refreshAfterVfsChange()
                 }
             } catch (e: IOException) {
                 fileErrorNotification("Delete failed: ${fileErrorMessage(e)}", e)
