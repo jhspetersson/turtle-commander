@@ -16,6 +16,7 @@
 - Properties of an archive entry show its archive path, and a date at the epoch is shown
 - A folder link can be copied or moved into the folder it points to
 - A relative link created in a folder that is itself a link points to the right file
+- Renaming a file to the name of its own hard link asks what to do instead of doing nothing
 
 ## [0.7.135] - 2026-12-08
 

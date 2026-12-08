@@ -17,11 +17,21 @@ internal fun isSameDirectoryEntry(first: Path, second: Path): Boolean = runCatch
     val firstKey = Files.readAttributes(first, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS).fileKey()
     val secondKey = Files.readAttributes(second, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS).fileKey()
     if (firstKey != null && secondKey != null) {
-        firstKey == secondKey
+        firstKey == secondKey && !areSeparateHardLinks(first, second)
     } else {
         first.toRealPath(LinkOption.NOFOLLOW_LINKS) == second.toRealPath(LinkOption.NOFOLLOW_LINKS)
     }
 }.getOrDefault(false)
+
+private fun areSeparateHardLinks(first: Path, second: Path): Boolean {
+    if ((readFileNlink(first) ?: 1) <= 1) return false
+    val sameName = first.fileName?.toString().equals(second.fileName?.toString(), ignoreCase = true)
+    val firstParent = first.toAbsolutePath().parent
+    val secondParent = second.toAbsolutePath().parent
+    val sameFolder = firstParent == secondParent ||
+        (firstParent != null && secondParent != null && Files.isSameFile(firstParent, secondParent))
+    return !(sameName && sameFolder)
+}
 
 internal fun relativeLinkTarget(source: Path, linkDir: Path): Path {
     val absolute = source.toAbsolutePath().normalize()
