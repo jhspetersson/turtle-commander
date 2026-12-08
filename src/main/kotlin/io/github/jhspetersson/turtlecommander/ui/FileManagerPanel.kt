@@ -16,6 +16,7 @@ import io.github.jhspetersson.turtlecommander.service.FavoritesChangeListener
 import io.github.jhspetersson.turtlecommander.service.FileManagerStateService
 import io.github.jhspetersson.turtlecommander.service.FileOperationService
 import io.github.jhspetersson.turtlecommander.settings.TurtleCommanderSettings
+import io.github.jhspetersson.turtlecommander.vfs.resolveEntryPath
 import java.awt.*
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
@@ -427,10 +428,21 @@ class FileManagerPanel(
         val outer = owner.vfsStack.firstOrNull() ?: return false
         val archivePath = outer.parentPath
         val archiveName = archivePath.fileName?.toString()
-        if (owner.vfsStack.size == 1 && outer.vfs.owns(path)) {
-            val directory = vfsRelativePath(outer.vfs, path).replace('\\', '/')
+        val levels = owner.vfsStack.toList()
+        val depth = levels.indexOfLast { level ->
+            level.vfs.root.fileSystem == path.fileSystem && runCatching { level.vfs.owns(path) }.getOrDefault(false)
+        }
+        if (depth >= 0) {
+            val directory = vfsRelativePath(levels[depth].vfs, path).replace('\\', '/')
+            val nestedArchives = (1..depth).map { vfsRelativePath(levels[it - 1].vfs, levels[it].parentPath).replace('\\', '/') }
             addNewTab(archivePath.parent ?: archivePath, archiveName) { tab ->
-                tab.openArchive(archivePath, directory, selectName)
+                tab.openArchive(archivePath, if (depth == 0) directory else "", selectName.takeIf { depth == 0 })
+                for ((index, nested) in nestedArchives.withIndex()) {
+                    if (tab.vfsStack.size != index + 1) break
+                    val nestedPath = resolveEntryPath(tab.vfsStack.last().vfs.root, nested) ?: break
+                    val last = index == nestedArchives.lastIndex
+                    tab.openArchive(nestedPath, if (last) directory else "", selectName.takeIf { last })
+                }
             }
         } else {
             addNewTab(archivePath.parent ?: archivePath, selectName = archiveName)
