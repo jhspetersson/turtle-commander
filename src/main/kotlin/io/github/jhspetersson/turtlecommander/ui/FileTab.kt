@@ -1,4 +1,5 @@
 package io.github.jhspetersson.turtlecommander.ui
+import io.github.jhspetersson.turtlecommander.util.countFiles
 import io.github.jhspetersson.turtlecommander.util.DriveLabels
 
 import com.intellij.icons.AllIcons
@@ -1442,6 +1443,7 @@ class FileTab(
 
             val sameDirectory = initialized && path == currentPath
             currentPath = path
+            exitedArchivePath = null
 
             // Update path display
             if (vfs != null && vfsStack.isNotEmpty()) {
@@ -1676,6 +1678,11 @@ class FileTab(
     }
     internal var archiveWriteProbe: (Path) -> IOException? = ::archiveWriteObstacle
     internal var archiveHold: (Path) -> Closeable? = ::holdArchiveOpen
+
+    internal var exitedArchivePath: Path? = null
+
+    internal var countFilesToDelete: suspend (List<Path>, () -> Boolean) -> Int =
+        { paths, isCancelled -> countFiles(paths, traverseJunctions = false, isCancelled) }
     internal var timestampPrompt: ((List<FileEntry>, FileTimestamps?, Boolean) -> TimestampRequest?)? = null
     internal val directorySizesInFlight: MutableSet<Path> = ConcurrentHashMap.newKeySet()
     internal var directorySizeWalker: (Path) -> Long = ::walkDirectorySize
@@ -1729,6 +1736,7 @@ class FileTab(
     }
 
     fun goUp() {
+        if (currentPath == exitedArchivePath) return
         val vfs = currentVfs
         if (vfs != null && vfs.isRoot(currentPath)) {
             exitVfs()

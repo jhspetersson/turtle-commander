@@ -163,6 +163,7 @@ private suspend fun vfsDirectory(vfs: VirtualFileSystem, directory: String): Pat
 internal fun FileTab.exitVfs() {
     if (vfsStack.isEmpty()) return
     val entry = vfsStack.removeLast()
+    exitedArchivePath = currentPath
     // Close off the EDT under the write mutex — see FileTab.scheduleVfsClose. Closing here
     // (Backspace at an archive root) used to run the recursive temp-dir delete inline and could
     // race an in-flight write-back on the same stack.
