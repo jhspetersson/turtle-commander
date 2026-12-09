@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.7.136] - 2026-12-09
+
 ### Added
 
 - Synchronize Directories (Ctrl+Shift+S) compares the folders of both panels and copies the differences
